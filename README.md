@@ -1,0 +1,93 @@
+# LINE 群組資料收集 API
+
+這是最小可運作的 LINE 群組訊息收集服務：
+
+- FastAPI 應用程式
+- SQLite schema 與初始化
+- `.env` 設定入口
+- 媒體檔案目錄
+- 健康檢查 API
+- LINE Webhook 簽章驗證及文字、照片、影片、檔案接收
+
+只處理 Bot 已加入群組後收到的新訊息。文字存入 SQLite；媒體內容下載到 `uploads/`，路徑及相關資訊存入 SQLite。
+
+新收到的照片會以 SHA-256 比對檔案內容；相同照片只保存一份檔案，但每次傳送仍保留獨立的訊息紀錄。已存的舊照片不會自動整理；影片和一般檔案目前不做內容去重。
+
+## 結構
+
+```text
+app/
+├── main.py          # FastAPI 入口
+├── api.py           # API 路由
+├── config.py        # 環境設定
+├── database.py      # SQLite 連線
+├── schema.sql       # 資料表結構
+├── models.py        # 內部資料模型
+├── schemas.py       # API schema
+└── line_service.py  # LINE 相關邏輯
+
+data/                # SQLite
+uploads/             # 照片、影片、檔案
+tests/               # 測試
+```
+
+## 啟動
+
+```powershell
+Copy-Item .env.example .env
+python -m pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+啟動後可開啟：<http://localhost:8000/health>
+
+## Docker 測試
+
+```powershell
+docker compose up -d --build
+docker compose ps
+```
+
+測試完成後停止：
+
+```powershell
+docker compose down
+```
+
+SQLite 與媒體檔案分別保存在主機的 `data/`、`uploads/`，重建 Container 不會刪除它們。
+
+## Cloudflare Tunnel
+
+在 Cloudflare 建立遠端管理的 Tunnel，將取得的 Connector Token 填入 `.env`：
+
+```env
+CLOUDFLARED_TUNNEL_TOKEN=你的Token
+```
+
+於 Cloudflare Tunnel 設定公開主機名稱，服務 URL 填 `http://api:8000`（這是 Docker Compose 網路內的 API 服務名稱）。啟動 API 與 Tunnel：
+
+```powershell
+docker compose up -d --build
+docker compose ps
+```
+
+若 `.env` 沒有 `CLOUDFLARED_TUNNEL_TOKEN`，Compose 會直接提示缺少 Token。
+
+## LINE Webhook
+
+在 `.env` 填入與此 LINE Messaging API Channel 相同的 `LINE_CHANNEL_SECRET` 和 `LINE_CHANNEL_ACCESS_TOKEN`，然後重新執行 `docker compose up -d --build`。在 LINE Developers 的 Messaging API 頁面設定 Webhook URL：
+
+```text
+https://test.civil-manager.com/webhook
+```
+
+按「驗證」後應顯示成功，並開啟「使用 Webhook」。若要收群組訊息，還需開啟「允許 Bot 加入群組」並將 Bot 加入群組。`GET /health` 可用於檢查服務，但 Webhook 只接受 LINE 的已簽章 `POST` 請求。
+
+媒體在 Webhook 回應後於背景下載；如果 LINE 下載失敗，錯誤會寫入容器日誌，該筆資料的 `file_path` 會保持空白。LINE 重送同一訊息時會再嘗試下載。此最小版不會補抓 Bot 加入前的歷史訊息或 LINE 相簿內容。
+
+測試：
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
