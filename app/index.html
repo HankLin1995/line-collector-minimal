@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LINE 名稱管理</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif; color: #17231c; background: #f5f8f5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    .page { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+    header { margin-bottom: 24px; }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    h2 { margin: 0; font-size: 18px; }
+    p { margin: 0; color: #63736a; line-height: 1.6; }
+    .panel, .item { background: #fff; border: 1px solid #dce7df; border-radius: 14px; box-shadow: 0 2px 10px #122a1708; }
+    .panel { padding: 20px; margin-bottom: 20px; }
+    .key-row { display: flex; gap: 10px; margin-top: 14px; }
+    input { min-width: 0; border: 1px solid #bdccc2; border-radius: 9px; padding: 10px 12px; font: inherit; }
+    input:focus { outline: 2px solid #06c75566; border-color: #06a846; }
+    #api-key { flex: 1; }
+    button { border: 1px solid #cbd8cf; background: #fff; color: #1d3324; border-radius: 9px; padding: 9px 14px; font: inherit; cursor: pointer; }
+    button:hover { background: #f0f7f1; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .primary { color: #fff; background: #06b94d; border-color: #06b94d; font-weight: 650; }
+    .primary:hover { background: #05943e; }
+    .small { padding: 7px 11px; font-size: 14px; }
+    .status { min-height: 24px; margin-top: 12px; font-size: 14px; }
+    .status.error { color: #b42318; }
+    .status.success { color: #067a35; }
+    .toolbar { display: flex; align-items: center; gap: 12px; justify-content: space-between; margin-bottom: 14px; flex-wrap: wrap; }
+    .tabs { display: flex; gap: 8px; }
+    .tab.active { background: #e5f8e9; border-color: #83d99b; color: #08742f; font-weight: 650; }
+    #search { width: min(100%, 300px); }
+    #list { display: grid; gap: 12px; }
+    .item { padding: 18px; }
+    .item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .display-name { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+    .line-name { color: #63736a; font-size: 14px; margin-top: 5px; }
+    .line-id { color: #63736a; font-size: 12px; margin-top: 8px; overflow-wrap: anywhere; }
+    .edit-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .edit-row input { flex: 1 1 220px; }
+    .empty { text-align: center; padding: 42px 20px; color: #63736a; background: #fff; border: 1px dashed #bdccc2; border-radius: 14px; }
+    .help { margin-top: 8px; font-size: 13px; }
+    @media (max-width: 600px) { .page { padding: 22px 14px 48px; } .key-row, .edit-row { flex-direction: column; } .key-row button, .edit-row button { width: 100%; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header>
+      <h1>LINE 名稱管理</h1>
+      <p>為群組和成員設定容易辨認的名稱。每次傳送的原始對話紀錄不會因改名而改動。</p>
+    </header>
+
+    <section class="panel" aria-labelledby="key-title">
+      <h2 id="key-title">連接管理 API</h2>
+      <p class="help">輸入伺服器 <code>.env</code> 裡的 <code>ADMIN_API_KEY</code>。金鑰只保留在這個分頁的記憶體中。</p>
+      <form id="key-form" class="key-row">
+        <input id="api-key" type="password" placeholder="ADMIN_API_KEY" autocomplete="off" aria-label="管理金鑰" required>
+        <button class="primary" type="submit">連接</button>
+      </form>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <section id="workspace" hidden aria-label="名稱清單">
+      <div class="toolbar">
+        <div class="tabs" role="tablist" aria-label="資料類型">
+          <button id="tab-groups" class="tab active" role="tab" aria-selected="true" type="button">群組</button>
+          <button id="tab-users" class="tab" role="tab" aria-selected="false" type="button">使用者</button>
+        </div>
+        <input id="search" type="search" placeholder="搜尋名稱或 ID" aria-label="搜尋名稱或 ID">
+      </div>
+      <div id="list"></div>
+    </section>
+  </main>
+
+  <script>
+    const state = { key: "", kind: "groups", groups: [], users: [] };
+    const list = document.getElementById("list");
+    const status = document.getElementById("status");
+    const search = document.getElementById("search");
+
+    function tell(message, type = "") {
+      status.textContent = message;
+      status.className = `status ${type}`;
+    }
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: { "X-Admin-Key": state.key, ...(options.body ? { "Content-Type": "application/json" } : {}) },
+      });
+      if (!response.ok) {
+        let detail = "操作失敗";
+        try {
+          const body = await response.json();
+          if (typeof body.detail === "string") detail = body.detail;
+        } catch (_) { /* Keep the default message. */ }
+        if (response.status === 401) detail = "管理金鑰不正確，請重新輸入。";
+        throw new Error(detail);
+      }
+      return response.json();
+    }
+
+    function element(tag, className, value) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (value !== undefined) node.textContent = value;
+      return node;
+    }
+
+    function render() {
+      const kind = state.kind;
+      const query = search.value.trim().toLocaleLowerCase();
+      const records = state[kind].filter(item =>
+        [item.id, item.line_name, item.custom_name, item.display_name]
+          .some(value => (value || "").toLocaleLowerCase().includes(query))
+      );
+      document.getElementById("tab-groups").textContent = `群組 (${state.groups.length})`;
+      document.getElementById("tab-users").textContent = `使用者 (${state.users.length})`;
+      for (const tabKind of ["groups", "users"]) {
+        const tab = document.getElementById(`tab-${tabKind}`);
+        tab.classList.toggle("active", tabKind === kind);
+        tab.setAttribute("aria-selected", String(tabKind === kind));
+      }
+      list.replaceChildren();
+      if (!records.length) {
+        list.append(element("div", "empty", query ? "找不到符合的名稱或 ID。" : "目前沒有資料。Bot 收到群組訊息後就會出現在這裡。"));
+        return;
+      }
+      for (const item of records) {
+        const card = element("article", "item");
+        const top = element("div", "item-top");
+        const info = element("div");
+        info.append(element("div", "display-name", item.display_name));
+        info.append(element("div", "line-name", `LINE 名稱：${item.line_name || "尚未取得"}`));
+        info.append(element("div", "line-id", `ID：${item.id}`));
+        top.append(info);
+        card.append(top);
+
+        const edit = element("div", "edit-row");
+        const name = element("input");
+        name.type = "text";
+        name.maxLength = 80;
+        name.value = item.custom_name || "";
+        name.placeholder = "輸入自訂名稱";
+        name.setAttribute("aria-label", `設定 ${item.id} 的自訂名稱`);
+        const save = element("button", "primary small", "儲存名稱");
+        const reset = element("button", "small", "恢復 LINE 名稱");
+        const refresh = element("button", "small", "重新抓取 LINE 名稱");
+        edit.append(name, save, reset, refresh);
+        card.append(edit);
+        list.append(card);
+
+        async function change(action, successMessage) {
+          for (const button of [save, reset, refresh]) button.disabled = true;
+          try {
+            await action();
+            await loadAll();
+            tell(successMessage, "success");
+          } catch (error) {
+            tell(error.message, "error");
+            for (const button of [save, reset, refresh]) button.disabled = false;
+          }
+        }
+        const itemPath = `/api/${kind}/${encodeURIComponent(item.id)}`;
+        save.addEventListener("click", () => {
+          const value = name.value.trim();
+          if (!value) return tell("請輸入名稱，或按「恢復 LINE 名稱」。", "error");
+          change(() => api(itemPath, { method: "PATCH", body: JSON.stringify({ custom_name: value }) }), "自訂名稱已儲存。");
+        });
+        reset.addEventListener("click", () =>
+          change(() => api(itemPath, { method: "PATCH", body: JSON.stringify({ custom_name: null }) }), "已恢復 LINE 名稱。")
+        );
+        refresh.addEventListener("click", () =>
+          change(() => api(`${itemPath}/refresh`, { method: "POST" }), "LINE 名稱已更新。")
+        );
+        name.addEventListener("keydown", event => {
+          if (event.key === "Enter") save.click();
+        });
+      }
+    }
+
+    async function loadAll() {
+      [state.groups, state.users] = await Promise.all([api("/api/groups"), api("/api/users")]);
+      render();
+    }
+
+    document.getElementById("key-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      state.key = document.getElementById("api-key").value.trim();
+      tell("讀取中…");
+      try {
+        await loadAll();
+        document.getElementById("workspace").hidden = false;
+        document.getElementById("api-key").value = "";
+        tell("已連接。", "success");
+      } catch (error) {
+        state.key = "";
+        document.getElementById("workspace").hidden = true;
+        tell(error.message, "error");
+      }
+    });
+    document.getElementById("tab-groups").addEventListener("click", () => { state.kind = "groups"; render(); });
+    document.getElementById("tab-users").addEventListener("click", () => { state.kind = "users"; render(); });
+    search.addEventListener("input", render);
+  </script>
+</body>
+</html>

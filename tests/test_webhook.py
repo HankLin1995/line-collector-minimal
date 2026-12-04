@@ -62,6 +62,13 @@ class WebhookTests(unittest.TestCase):
         self.assertEqual(self.send({"events": []}).status_code, 200)
         self.assertEqual(self.send({"events": []}, signature="bad").status_code, 401)
 
+    def test_name_management_page_is_served_without_embedded_key(self):
+        for path in ("/", "/index.html"):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("LINE 名稱管理", response.text)
+            self.assertNotIn("test-admin-key", response.text)
+
     def test_text_is_stored_once_and_non_group_is_skipped(self):
         event = self.event("1", "text", text="測試文字 🏗️")
         direct_message = self.event("2", "text", text="private")
