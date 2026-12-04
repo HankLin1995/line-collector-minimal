@@ -25,4 +25,12 @@ def initialize_database() -> None:
             "CREATE INDEX IF NOT EXISTS idx_messages_content_sha256 "
             "ON messages (content_sha256)"
         )
+        connection.execute(
+            "INSERT OR IGNORE INTO names (kind, line_id) "
+            "SELECT 'group', group_id FROM messages"
+        )
+        connection.execute(
+            "INSERT OR IGNORE INTO names (kind, line_id) "
+            "SELECT 'user', user_id FROM messages WHERE user_id IS NOT NULL"
+        )
 

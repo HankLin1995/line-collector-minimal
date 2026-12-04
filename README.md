@@ -8,6 +8,7 @@
 - 媒體檔案目錄
 - 健康檢查 API
 - LINE Webhook 簽章驗證及文字、照片、影片、檔案接收
+- 群組與使用者名稱：取得 LINE 名稱，也可自訂顯示名稱
 
 只處理 Bot 已加入群組後收到的新訊息。文字存入 SQLite；媒體內容下載到 `uploads/`，路徑及相關資訊存入 SQLite。
 
@@ -19,12 +20,14 @@
 app/
 ├── main.py          # FastAPI 入口
 ├── api.py           # API 路由
+├── names_api.py     # 名稱管理 API
 ├── config.py        # 環境設定
 ├── database.py      # SQLite 連線
 ├── schema.sql       # 資料表結構
 ├── models.py        # 內部資料模型
 ├── schemas.py       # API schema
-└── line_service.py  # LINE 相關邏輯
+├── line_service.py  # LINE 相關邏輯
+└── name_service.py  # 群組與使用者名稱邏輯
 
 data/                # SQLite
 uploads/             # 照片、影片、檔案
@@ -84,6 +87,23 @@ https://test.civil-manager.com/webhook
 按「驗證」後應顯示成功，並開啟「使用 Webhook」。若要收群組訊息，還需開啟「允許 Bot 加入群組」並將 Bot 加入群組。`GET /health` 可用於檢查服務，但 Webhook 只接受 LINE 的已簽章 `POST` 請求。
 
 媒體在 Webhook 回應後於背景下載；如果 LINE 下載失敗，錯誤會寫入容器日誌，該筆資料的 `file_path` 會保持空白。LINE 重送同一訊息時會再嘗試下載。此最小版不會補抓 Bot 加入前的歷史訊息或 LINE 相簿內容。
+
+## 群組與使用者名稱
+
+收到群組事件後會記下群組 ID、使用者 ID，並嘗試從 LINE 取得群組名稱與成員顯示名稱。自訂名稱會優先顯示，LINE 名稱仍保留。若 LINE 暫時無法提供名稱，會先顯示 ID。
+
+管理 API 使用 `.env` 中的 `ADMIN_API_KEY`，請設定一個隨機且私密的值並重新啟動 Docker。所有管理請求都需帶 `X-Admin-Key` 標頭；Webhook 和健康檢查不需要。可在 `/docs` 查看並操作 API：
+
+| 方法 | 路徑 | 用途 |
+| --- | --- | --- |
+| GET | `/api/groups` | 列出群組 ID 與名稱 |
+| GET | `/api/users` | 列出使用者 ID 與名稱 |
+| PATCH | `/api/groups/{group_id}` | 設定群組自訂名稱 |
+| PATCH | `/api/users/{user_id}` | 設定使用者自訂名稱 |
+| POST | `/api/groups/{group_id}/refresh` | 重新取得 LINE 群組名稱 |
+| POST | `/api/users/{user_id}/refresh` | 重新取得 LINE 成員名稱 |
+
+`PATCH` 的 JSON 格式是 `{"custom_name":"工地 A 群"}`；傳入 `null` 可清除自訂名稱，恢復使用 LINE 名稱。已存的舊訊息 ID 會自動加入清單；必要時可用 `refresh` 補抓名稱。
 
 測試：
 

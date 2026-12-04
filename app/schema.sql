@@ -19,3 +19,12 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_group_time
 ON messages (group_id, line_timestamp);
 
+CREATE TABLE IF NOT EXISTS names (
+    kind TEXT NOT NULL CHECK (kind IN ('group', 'user')),
+    line_id TEXT NOT NULL,
+    line_name TEXT,
+    custom_name TEXT,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (kind, line_id)
+);
+

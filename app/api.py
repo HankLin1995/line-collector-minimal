@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
 from app.config import settings
 from app.line_service import download_media, save_webhook_messages, verify_signature
+from app.name_service import discover_names, refresh_line_name
 from app.schemas import HealthResponse
 
 router = APIRouter()
@@ -35,6 +36,11 @@ async def line_webhook(request: Request, background_tasks: BackgroundTasks) -> d
         raise HTTPException(status_code=400, detail="Invalid webhook payload")
 
     media_ids = save_webhook_messages(payload["events"])
+    groups, users = discover_names(payload["events"])
+    for group_id in groups:
+        background_tasks.add_task(refresh_line_name, "group", group_id)
+    for group_id, user_id in users:
+        background_tasks.add_task(refresh_line_name, "user", user_id, group_id)
     for message_id in media_ids:
         background_tasks.add_task(download_media, message_id)
     return {"status": "ok"}

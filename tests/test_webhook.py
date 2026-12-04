@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 from fastapi.testclient import TestClient
 
-from app import api, config, database, line_service, main
+from app import api, config, database, line_service, main, name_service, names_api
 
 
 class WebhookTests(unittest.TestCase):
@@ -27,11 +27,15 @@ class WebhookTests(unittest.TestCase):
             upload_dir=root / "uploads",
             line_channel_secret="test-secret",
             line_channel_access_token="test-token",
+            admin_api_key="test-admin-key",
         )
         stack = ExitStack()
         self.addCleanup(stack.close)
-        for module in (api, database, line_service, main):
+        for module in (api, database, line_service, main, name_service, names_api):
             stack.enter_context(patch.object(module, "settings", self.settings))
+        self.auto_refresh = stack.enter_context(
+            patch.object(api, "refresh_line_name", new_callable=AsyncMock)
+        )
         database.initialize_database()
         self.client = TestClient(main.app)
         self.addCleanup(self.client.close)
@@ -156,12 +160,88 @@ class WebhookTests(unittest.TestCase):
         schema = schema.replace("    content_sha256 TEXT,\n", "")
         with sqlite3.connect(legacy_path) as connection:
             connection.executescript(schema)
+            connection.execute("DROP TABLE names")
+            connection.execute(
+                "INSERT INTO messages (line_message_id, group_id, user_id, message_type, "
+                "text_content, line_timestamp) VALUES (?, ?, ?, ?, ?, ?)",
+                ("old-message", "old-group", "old-user", "text", "hello", 1),
+            )
         legacy_settings = replace(self.settings, database_path=legacy_path)
         with patch.object(database, "settings", legacy_settings):
             database.initialize_database()
             with database.get_connection() as connection:
                 columns = [row["name"] for row in connection.execute("PRAGMA table_info(messages)")]
+                names = {
+                    (row["kind"], row["line_id"])
+                    for row in connection.execute("SELECT kind, line_id FROM names")
+                }
         self.assertIn("content_sha256", columns)
+        self.assertEqual(names, {("group", "old-group"), ("user", "old-user")})
+
+    def test_names_are_discovered_renamed_and_reset(self):
+        self.assertEqual(self.send({"events": [self.event("message-1", "text", text="hello")]}).status_code, 200)
+        self.assertEqual(self.client.get("/api/groups").status_code, 401)
+        headers = {"X-Admin-Key": "test-admin-key"}
+        groups = self.client.get("/api/groups", headers=headers).json()
+        users = self.client.get("/api/users", headers=headers).json()
+        self.assertEqual(groups[0]["display_name"], "group-1")
+        self.assertEqual(users[0]["display_name"], "user-1")
+        self.assertEqual(self.auto_refresh.await_count, 2)
+
+        renamed = self.client.patch(
+            "/api/groups/group-1", headers=headers, json={"custom_name": "  工地群組  "}
+        )
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual(renamed.json()["display_name"], "工地群組")
+        self.assertEqual(
+            self.client.patch("/api/users/user-1", headers=headers, json={"custom_name": "王先生"}).json()["display_name"],
+            "王先生",
+        )
+        self.assertEqual(
+            self.client.patch("/api/groups/group-1", headers=headers, json={"custom_name": None}).json()["display_name"],
+            "group-1",
+        )
+        self.assertEqual(
+            self.client.patch("/api/groups/group-1", headers=headers, json={"custom_name": "  "}).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.patch("/api/groups/group-1", headers=headers, json={}).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.patch("/api/groups/missing", headers=headers, json={"custom_name": "x"}).status_code,
+            404,
+        )
+
+    def test_line_names_can_be_refreshed_without_losing_custom_name(self):
+        self.send({"events": [self.event("message-1", "text", text="hello")]})
+        headers = {"X-Admin-Key": "test-admin-key"}
+        self.client.patch("/api/users/user-1", headers=headers, json={"custom_name": "主任"})
+        real_async_client = httpx.AsyncClient
+
+        def response_for(request):
+            if request.url.path.endswith("/summary"):
+                return httpx.Response(200, json={"groupName": "LINE 原始群名"})
+            return httpx.Response(200, json={"displayName": "LINE 原始人名"})
+
+        def fake_client(*args, **kwargs):
+            return real_async_client(
+                transport=httpx.MockTransport(response_for), *args, **kwargs
+            )
+
+        with patch.object(name_service.httpx, "AsyncClient", side_effect=fake_client):
+            group = self.client.post("/api/groups/group-1/refresh", headers=headers)
+            user = self.client.post("/api/users/user-1/refresh", headers=headers)
+        self.assertEqual(group.status_code, 200)
+        self.assertEqual(group.json()["display_name"], "LINE 原始群名")
+        self.assertEqual(user.status_code, 200)
+        self.assertEqual(user.json()["line_name"], "LINE 原始人名")
+        self.assertEqual(user.json()["display_name"], "主任")
+        reset = self.client.patch(
+            "/api/users/user-1", headers=headers, json={"custom_name": None}
+        )
+        self.assertEqual(reset.json()["display_name"], "LINE 原始人名")
 
 
 if __name__ == "__main__":
