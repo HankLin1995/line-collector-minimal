@@ -15,10 +15,8 @@
     p { margin: 0; color: #63736a; line-height: 1.6; }
     .panel, .item { background: #fff; border: 1px solid #dce7df; border-radius: 14px; box-shadow: 0 2px 10px #122a1708; }
     .panel { padding: 20px; margin-bottom: 20px; }
-    .key-row { display: flex; gap: 10px; margin-top: 14px; }
     input { min-width: 0; border: 1px solid #bdccc2; border-radius: 9px; padding: 10px 12px; font: inherit; }
     input:focus { outline: 2px solid #06c75566; border-color: #06a846; }
-    #api-key { flex: 1; }
     button { border: 1px solid #cbd8cf; background: #fff; color: #1d3324; border-radius: 9px; padding: 9px 14px; font: inherit; cursor: pointer; }
     button:hover { background: #f0f7f1; }
     button:disabled { opacity: .55; cursor: wait; }
@@ -42,7 +40,7 @@
     .edit-row input { flex: 1 1 220px; }
     .empty { text-align: center; padding: 42px 20px; color: #63736a; background: #fff; border: 1px dashed #bdccc2; border-radius: 14px; }
     .help { margin-top: 8px; font-size: 13px; }
-    @media (max-width: 600px) { .page { padding: 22px 14px 48px; } .key-row, .edit-row { flex-direction: column; } .key-row button, .edit-row button { width: 100%; } }
+    @media (max-width: 600px) { .page { padding: 22px 14px 48px; } .edit-row { flex-direction: column; } .edit-row button { width: 100%; } }
   </style>
 </head>
 <body>
@@ -53,17 +51,9 @@
       <p><a href="/conversations">查看群組對話總覽</a></p>
     </header>
 
-    <section class="panel" aria-labelledby="key-title">
-      <h2 id="key-title">連接管理 API</h2>
-      <p class="help">輸入伺服器 <code>.env</code> 裡的 <code>ADMIN_API_KEY</code>。金鑰只保留在這個分頁的記憶體中。</p>
-      <form id="key-form" class="key-row">
-        <input id="api-key" type="password" placeholder="ADMIN_API_KEY" autocomplete="off" aria-label="管理金鑰" required>
-        <button class="primary" type="submit">連接</button>
-      </form>
-      <div id="status" class="status" role="status" aria-live="polite"></div>
-    </section>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
 
-    <section id="workspace" hidden aria-label="名稱清單">
+    <section id="workspace" aria-label="名稱清單">
       <div class="toolbar">
         <div class="tabs" role="tablist" aria-label="資料類型">
           <button id="tab-groups" class="tab active" role="tab" aria-selected="true" type="button">群組</button>
@@ -76,7 +66,7 @@
   </main>
 
   <script>
-    const state = { key: "", kind: "groups", groups: [], users: [] };
+    const state = { kind: "groups", groups: [], users: [] };
     const list = document.getElementById("list");
     const status = document.getElementById("status");
     const search = document.getElementById("search");
@@ -89,7 +79,7 @@
     async function api(path, options = {}) {
       const response = await fetch(path, {
         ...options,
-        headers: { "X-Admin-Key": state.key, ...(options.body ? { "Content-Type": "application/json" } : {}) },
+        headers: options.body ? { "Content-Type": "application/json" } : {},
       });
       if (!response.ok) {
         let detail = "操作失敗";
@@ -97,7 +87,6 @@
           const body = await response.json();
           if (typeof body.detail === "string") detail = body.detail;
         } catch (_) { /* Keep the default message. */ }
-        if (response.status === 401) detail = "管理金鑰不正確，請重新輸入。";
         throw new Error(detail);
       }
       return response.json();
@@ -187,21 +176,7 @@
       render();
     }
 
-    document.getElementById("key-form").addEventListener("submit", async event => {
-      event.preventDefault();
-      state.key = document.getElementById("api-key").value.trim();
-      tell("讀取中…");
-      try {
-        await loadAll();
-        document.getElementById("workspace").hidden = false;
-        document.getElementById("api-key").value = "";
-        tell("已連接。", "success");
-      } catch (error) {
-        state.key = "";
-        document.getElementById("workspace").hidden = true;
-        tell(error.message, "error");
-      }
-    });
+    loadAll().catch(error => tell(error.message, "error"));
     document.getElementById("tab-groups").addEventListener("click", () => { state.kind = "groups"; render(); });
     document.getElementById("tab-users").addEventListener("click", () => { state.kind = "users"; render(); });
     search.addEventListener("input", render);

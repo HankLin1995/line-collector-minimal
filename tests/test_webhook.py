@@ -29,7 +29,6 @@ class WebhookTests(unittest.TestCase):
             upload_dir=root / "uploads",
             line_channel_secret="test-secret",
             line_channel_access_token="test-token",
-            admin_api_key="test-admin-key",
         )
         stack = ExitStack()
         self.addCleanup(stack.close)
@@ -64,12 +63,13 @@ class WebhookTests(unittest.TestCase):
         self.assertEqual(self.send({"events": []}).status_code, 200)
         self.assertEqual(self.send({"events": []}, signature="bad").status_code, 401)
 
-    def test_name_management_page_is_served_without_embedded_key(self):
+    def test_management_pages_have_no_key_form(self):
         for path in ("/", "/index.html", "/conversations"):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200)
             self.assertIn("LINE", response.text)
-            self.assertNotIn("test-admin-key", response.text)
+            self.assertNotIn("ADMIN_API_KEY", response.text)
+            self.assertNotIn("key-form", response.text)
 
     def test_text_is_stored_once_and_non_group_is_skipped(self):
         event = self.event("1", "text", text="測試文字 🏗️")
@@ -129,11 +129,7 @@ class WebhookTests(unittest.TestCase):
             self.assertEqual(row["file_size"], len(content))
             self.assertEqual((self.settings.upload_dir / row["file_path"]).read_bytes(), content)
             media_url = f"/api/messages/{row['id']}/media"
-            self.assertEqual(self.client.get(media_url).status_code, 401)
-            self.assertEqual(
-                self.client.get(media_url, headers={"X-Admin-Key": "test-admin-key"}).content,
-                content,
-            )
+            self.assertEqual(self.client.get(media_url).content, content)
         with database.get_connection() as connection:
             connection.execute(
                 "UPDATE messages SET file_path = '../README.md' WHERE id = ?",
@@ -142,7 +138,6 @@ class WebhookTests(unittest.TestCase):
         self.assertEqual(
             self.client.get(
                 f"/api/messages/{rows[0]['id']}/media",
-                headers={"X-Admin-Key": "test-admin-key"},
             ).status_code,
             404,
         )
@@ -155,27 +150,25 @@ class WebhookTests(unittest.TestCase):
         other["source"]["groupId"] = "group-2"
         other["timestamp"] = 123456791
         self.send({"events": [first, second, other]})
-        headers = {"X-Admin-Key": "test-admin-key"}
-        self.client.patch("/api/groups/group-1", headers=headers, json={"custom_name": "工地 A"})
-        self.client.patch("/api/users/user-1", headers=headers, json={"custom_name": "主任"})
-        self.assertEqual(self.client.get("/api/conversations").status_code, 401)
-        group_response = self.client.get("/api/conversations", headers=headers)
+        self.client.patch("/api/groups/group-1", json={"custom_name": "工地 A"})
+        self.client.patch("/api/users/user-1", json={"custom_name": "主任"})
+        group_response = self.client.get("/api/conversations")
         self.assertEqual(group_response.headers["cache-control"], "no-store")
         groups = group_response.json()
         self.assertEqual([group["id"] for group in groups], ["group-2", "group-1"])
         self.assertEqual(groups[1]["display_name"], "工地 A")
         self.assertEqual(groups[1]["message_count"], 2)
         latest = self.client.get(
-            "/api/conversations/group-1/messages?limit=1", headers=headers
+            "/api/conversations/group-1/messages?limit=1"
         ).json()
         older = self.client.get(
-            "/api/conversations/group-1/messages?limit=1&offset=1", headers=headers
+            "/api/conversations/group-1/messages?limit=1&offset=1"
         ).json()
         self.assertEqual(latest[0]["text_content"], "later")
         self.assertEqual(latest[0]["sender_name"], "主任")
         self.assertEqual(older[0]["text_content"], "earlier")
         self.assertEqual(
-            self.client.get("/api/conversations/group-1/messages?limit=101", headers=headers).status_code,
+            self.client.get("/api/conversations/group-1/messages?limit=101").status_code,
             422,
         )
 
@@ -239,44 +232,41 @@ class WebhookTests(unittest.TestCase):
 
     def test_names_are_discovered_renamed_and_reset(self):
         self.assertEqual(self.send({"events": [self.event("message-1", "text", text="hello")]}).status_code, 200)
-        self.assertEqual(self.client.get("/api/groups").status_code, 401)
-        headers = {"X-Admin-Key": "test-admin-key"}
-        groups = self.client.get("/api/groups", headers=headers).json()
-        users = self.client.get("/api/users", headers=headers).json()
+        groups = self.client.get("/api/groups").json()
+        users = self.client.get("/api/users").json()
         self.assertEqual(groups[0]["display_name"], "group-1")
         self.assertEqual(users[0]["display_name"], "user-1")
         self.assertEqual(self.auto_refresh.await_count, 2)
 
         renamed = self.client.patch(
-            "/api/groups/group-1", headers=headers, json={"custom_name": "  工地群組  "}
+            "/api/groups/group-1", json={"custom_name": "  工地群組  "}
         )
         self.assertEqual(renamed.status_code, 200)
         self.assertEqual(renamed.json()["display_name"], "工地群組")
         self.assertEqual(
-            self.client.patch("/api/users/user-1", headers=headers, json={"custom_name": "王先生"}).json()["display_name"],
+            self.client.patch("/api/users/user-1", json={"custom_name": "王先生"}).json()["display_name"],
             "王先生",
         )
         self.assertEqual(
-            self.client.patch("/api/groups/group-1", headers=headers, json={"custom_name": None}).json()["display_name"],
+            self.client.patch("/api/groups/group-1", json={"custom_name": None}).json()["display_name"],
             "group-1",
         )
         self.assertEqual(
-            self.client.patch("/api/groups/group-1", headers=headers, json={"custom_name": "  "}).status_code,
+            self.client.patch("/api/groups/group-1", json={"custom_name": "  "}).status_code,
             422,
         )
         self.assertEqual(
-            self.client.patch("/api/groups/group-1", headers=headers, json={}).status_code,
+            self.client.patch("/api/groups/group-1", json={}).status_code,
             422,
         )
         self.assertEqual(
-            self.client.patch("/api/groups/missing", headers=headers, json={"custom_name": "x"}).status_code,
+            self.client.patch("/api/groups/missing", json={"custom_name": "x"}).status_code,
             404,
         )
 
     def test_line_names_can_be_refreshed_without_losing_custom_name(self):
         self.send({"events": [self.event("message-1", "text", text="hello")]})
-        headers = {"X-Admin-Key": "test-admin-key"}
-        self.client.patch("/api/users/user-1", headers=headers, json={"custom_name": "主任"})
+        self.client.patch("/api/users/user-1", json={"custom_name": "主任"})
         real_async_client = httpx.AsyncClient
 
         def response_for(request):
@@ -290,15 +280,15 @@ class WebhookTests(unittest.TestCase):
             )
 
         with patch.object(name_service.httpx, "AsyncClient", side_effect=fake_client):
-            group = self.client.post("/api/groups/group-1/refresh", headers=headers)
-            user = self.client.post("/api/users/user-1/refresh", headers=headers)
+            group = self.client.post("/api/groups/group-1/refresh")
+            user = self.client.post("/api/users/user-1/refresh")
         self.assertEqual(group.status_code, 200)
         self.assertEqual(group.json()["display_name"], "LINE 原始群名")
         self.assertEqual(user.status_code, 200)
         self.assertEqual(user.json()["line_name"], "LINE 原始人名")
         self.assertEqual(user.json()["display_name"], "主任")
         reset = self.client.patch(
-            "/api/users/user-1", headers=headers, json={"custom_name": None}
+            "/api/users/user-1", json={"custom_name": None}
         )
         self.assertEqual(reset.json()["display_name"], "LINE 原始人名")
 

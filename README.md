@@ -93,11 +93,11 @@ https://test.civil-manager.com/webhook
 
 收到群組事件後會記下群組 ID、使用者 ID，並嘗試從 LINE 取得群組名稱與成員顯示名稱。自訂名稱會優先顯示，LINE 名稱仍保留。若 LINE 暫時無法提供名稱，會先顯示 ID。
 
-可開啟 `https://test.civil-manager.com/`（或本機 `http://localhost:8000/`）使用簡易管理頁面。輸入 `.env` 中的 `ADMIN_API_KEY` 後，即可搜尋、改名、清除自訂名稱及重新抓取 LINE 名稱。網頁不會保存金鑰，重新整理後需要再次輸入。
+可開啟 `https://test.civil-manager.com/`（或本機 `http://localhost:8000/`）使用簡易管理頁面，搜尋、改名、清除自訂名稱及重新抓取 LINE 名稱。
 
-群組對話總覽位於 `https://test.civil-manager.com/conversations`。輸入相同管理金鑰後，可選擇群組、查看最新訊息、載入更早訊息，並依需要查看照片、播放影片或下載檔案。照片與影片在點選時才載入。
+群組對話總覽位於 `https://test.civil-manager.com/conversations`。可選擇群組、查看最新訊息、載入更早訊息，並依需要查看照片、播放影片或下載檔案。照片與影片在點選時才載入。
 
-管理 API 使用 `.env` 中的 `ADMIN_API_KEY`，請設定一個隨機且私密的值並重新啟動 Docker。所有管理請求都需帶 `X-Admin-Key` 標頭；Webhook 和健康檢查不需要。可在 `/docs` 查看並操作 API：
+目前管理頁與管理 API 不需要金鑰。現有 Cloudflare Tunnel 若未另設存取限制，任何知道公開網址的人都能讀取群組訊息與媒體、修改顯示名稱。可在 `/docs` 查看並操作 API：
 
 | 方法 | 路徑 | 用途 |
 | --- | --- | --- |

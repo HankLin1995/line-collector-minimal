@@ -1,13 +1,12 @@
-"""Admin-only conversation history and media API."""
+"""Conversation history and media API."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 
 from app.conversation_service import list_conversations, list_messages, media_file
-from app.names_api import require_admin_key
 from app.schemas import ConversationGroup, ConversationMessage
 
-router = APIRouter(prefix="/api", tags=["Conversations"], dependencies=[Depends(require_admin_key)])
+router = APIRouter(prefix="/api", tags=["Conversations"])
 
 
 @router.get("/conversations", response_model=list[ConversationGroup])
