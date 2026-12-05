@@ -31,6 +31,7 @@ class ConversationGroup(BaseModel):
     display_name: str
     message_count: int
     last_timestamp: int
+    last_preview: str
 
 
 class ConversationMessage(BaseModel):

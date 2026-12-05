@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 
-from app.conversation_service import list_conversations, list_messages, media_file
+from app.conversation_service import list_conversations, list_messages, media_file, search_messages
 from app.schemas import ConversationGroup, ConversationMessage
 
 router = APIRouter(prefix="/api", tags=["Conversations"])
@@ -24,6 +24,12 @@ def messages(
 ) -> list[ConversationMessage]:
     response.headers["Cache-Control"] = "no-store"
     return list_messages(group_id, limit, offset)
+
+
+@router.get("/conversations/{group_id}/search", response_model=list[ConversationMessage])
+def search(group_id: str, response: Response, q: str = Query(min_length=1, max_length=100)) -> list[ConversationMessage]:
+    response.headers["Cache-Control"] = "no-store"
+    return search_messages(group_id, q.strip()) if q.strip() else []
 
 
 @router.get("/messages/{message_id}/media")

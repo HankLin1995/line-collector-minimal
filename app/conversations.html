@@ -3,243 +3,372 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LINE 群組對話總覽</title>
+  <title>LINE 群組對話</title>
   <style>
-    :root { font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif; color: #17231c; background: #f5f8f5; }
+    :root { font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif; color: #24332a; background: #f3f6f2; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body { margin: 0; }
-    .page { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
-    h1 { font-size: 27px; margin: 0 0 8px; }
-    h2 { font-size: 18px; margin: 0; }
-    p { margin: 0; color: #65746a; line-height: 1.6; }
-    a { color: #087b38; }
-    .nav { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 22px; }
-    .nav a { margin-top: 7px; white-space: nowrap; }
-    .panel, .sidebar, .conversation, .message { background: #fff; border: 1px solid #dce7df; border-radius: 14px; box-shadow: 0 2px 10px #122a1708; }
-    .panel { padding: 18px; margin-bottom: 18px; }
-    input { min-width: 0; padding: 10px 12px; border: 1px solid #bdccc2; border-radius: 9px; font: inherit; }
-    input:focus { outline: 2px solid #06c75566; border-color: #06a846; }
-    button { padding: 9px 13px; border: 1px solid #cbd8cf; border-radius: 9px; background: #fff; color: #1d3324; font: inherit; cursor: pointer; }
-    button:hover { background: #f0f7f1; }
-    button:disabled { opacity: .55; cursor: wait; }
-    .primary { background: #06b94d; border-color: #06b94d; color: #fff; font-weight: 650; }
-    .primary:hover { background: #05943e; }
-    .status { min-height: 20px; margin-top: 10px; font-size: 14px; }
-    .status.error { color: #b42318; }
-    .status.success { color: #087b38; }
-    .layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; align-items: start; }
-    .sidebar { padding: 15px; }
-    .side-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-    #group-search { width: 100%; margin-bottom: 12px; }
-    #groups { display: grid; gap: 7px; max-height: 66vh; overflow-y: auto; }
-    .group { display: block; width: 100%; text-align: left; padding: 11px 12px; }
-    .group.active { background: #e5f8e9; border-color: #83d99b; }
-    .group-name { display: block; font-weight: 650; overflow-wrap: anywhere; }
-    .group-meta { display: block; color: #65746a; font-size: 12px; margin-top: 4px; }
-    .conversation { min-height: 360px; padding: 18px; }
-    .conversation-head { display: flex; justify-content: space-between; align-items: start; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid #e5ece7; }
-    .conversation-head p { font-size: 12px; overflow-wrap: anywhere; margin-top: 5px; }
-    #messages { display: grid; gap: 12px; padding-top: 16px; }
-    .message { padding: 14px 16px; box-shadow: none; }
-    .message-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-    .sender { font-weight: 650; overflow-wrap: anywhere; }
-    .time { font-size: 12px; color: #758279; white-space: nowrap; }
-    .body { margin-top: 9px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
-    .type { color: #65746a; font-size: 13px; margin-top: 8px; }
-    .media-button { margin-top: 10px; }
-    .media-view { margin-top: 10px; }
-    .media-view img, .media-view video { display: block; max-width: min(100%, 520px); max-height: 430px; border-radius: 9px; }
-    .empty { color: #65746a; text-align: center; padding: 38px 12px; }
-    .footer { text-align: center; margin-top: 16px; }
-    @media (max-width: 700px) { .page { padding: 20px 12px 44px; } .layout { grid-template-columns: 1fr; } #groups { max-height: 210px; } .nav { flex-wrap: wrap; } }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    a { color: #147b43; }
+    .page { max-width: 1340px; margin: auto; padding: 20px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 24px; }
+    h2 { margin: 0; font-size: 18px; }
+    p { margin: 0; }
+    .topbar a { font-size: 14px; white-space: nowrap; }
+    .layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); height: min(800px, calc(100vh - 92px)); min-height: 530px; background: #fff; border: 1px solid #dce5dc; border-radius: 16px; overflow: hidden; box-shadow: 0 8px 30px #19351c0d; }
+    .sidebar { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid #e0e9e1; }
+    .side-head { padding: 20px 18px 14px; }
+    .side-head p { margin: 5px 0 14px; color: #68776b; font-size: 13px; }
+    input { min-width: 0; border: 1px solid #cbd9ce; border-radius: 10px; padding: 10px 12px; background: #fff; }
+    input:focus { outline: 2px solid #97ddb0; border-color: #20a55b; }
+    #group-search { width: 100%; }
+    #groups { overflow-y: auto; min-height: 0; }
+    .group { display: block; width: 100%; padding: 14px 18px; text-align: left; border: 0; border-bottom: 1px solid #eef2ee; background: #fff; color: inherit; }
+    .group:hover { background: #f5faf6; }
+    .group.active { background: #e8f7ec; box-shadow: inset 3px 0 #16a34a; }
+    .group-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .group-name { font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .group-time { color: #758178; font-size: 12px; white-space: nowrap; }
+    .group-preview { display: block; margin-top: 5px; color: #66736a; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .conversation { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #f7faf7; }
+    .conversation-head { padding: 14px 20px; border-bottom: 1px solid #e0e9e1; background: #fff; }
+    .title-row { display: flex; align-items: center; gap: 12px; }
+    .title-row h2 { min-width: 0; overflow-wrap: anywhere; }
+    .meta { margin-top: 3px; color: #758178; font-size: 12px; }
+    .spacer { flex: 1; }
+    .subtle { border: 1px solid #d2ded5; border-radius: 8px; padding: 7px 10px; background: #fff; color: #31543b; }
+    .subtle:hover { background: #edf7ef; }
+    .search-row { display: flex; gap: 8px; margin-top: 12px; }
+    #message-search { flex: 1; }
+    .messages-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 24px 24px; }
+    #messages { max-width: 850px; margin: auto; }
+    .older { display: block; margin: 0 auto 16px; }
+    .date { width: fit-content; margin: 16px auto; padding: 5px 12px; border-radius: 20px; background: #e9efe9; color: #67746b; font-size: 12px; }
+    .message { margin: 0 0 15px; }
+    .message-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 5px; }
+    .sender { padding: 0; border: 0; background: transparent; color: #177c43; font-weight: 700; text-align: left; }
+    .sender:hover { text-decoration: underline; }
+    .time { color: #819086; font-size: 12px; }
+    .bubble { display: inline-block; max-width: min(100%, 680px); padding: 11px 14px; border: 1px solid #e2e9e2; border-radius: 4px 14px 14px 14px; background: #fff; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: 0 2px 6px #132d1808; }
+    .media-card { display: inline-block; max-width: 100%; padding: 8px; border: 1px solid #e2e9e2; border-radius: 4px 14px 14px 14px; background: #fff; }
+    .media-card img, .media-card video { display: block; max-width: min(100%, 420px); max-height: 330px; border-radius: 8px; }
+    .media-card img { cursor: zoom-in; }
+    .media-caption { padding: 5px 4px 2px; color: #68776b; font-size: 12px; }
+    .file-link { display: inline-block; padding: 12px 14px; border: 1px solid #d7e6dc; border-radius: 10px; background: #fff; overflow-wrap: anywhere; }
+    .empty { padding: 40px 12px; color: #76847a; text-align: center; }
+    .status { min-height: 0; color: #b42318; font-size: 14px; }
+    .status:not(:empty) { padding: 8px 20px; background: #fff4f2; }
+    .result-head { margin: 0 0 14px; color: #68776b; font-size: 14px; }
+    dialog { width: min(92vw, 420px); border: 1px solid #d9e4dc; border-radius: 14px; padding: 22px; box-shadow: 0 18px 70px #17301c33; }
+    dialog::backdrop { background: #1f332677; }
+    dialog h2 { margin-bottom: 7px; }
+    dialog p { margin-bottom: 16px; color: #66736a; font-size: 13px; overflow-wrap: anywhere; }
+    dialog input { width: 100%; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+    .primary { border: 1px solid #0ca04a; border-radius: 8px; padding: 8px 14px; background: #0ca04a; color: #fff; font-weight: 700; }
+    @media (max-width: 740px) {
+      .page { padding: 10px; }
+      .layout { grid-template-columns: 1fr; height: auto; min-height: 0; overflow: visible; }
+      .sidebar { border-right: 0; border-bottom: 1px solid #e0e9e1; }
+      .side-head { padding: 14px; }
+      #groups { display: flex; overflow-x: auto; }
+      .group { min-width: 190px; max-width: 230px; border-bottom: 0; border-right: 1px solid #eef2ee; }
+      .conversation { height: min(730px, calc(100vh - 245px)); min-height: 430px; }
+      .messages-scroll { padding: 12px; }
+      .conversation-head { padding: 12px; }
+    }
   </style>
 </head>
 <body>
   <main class="page">
-    <header class="nav">
-      <div>
-        <h1>LINE 群組對話總覽</h1>
-        <p>選擇群組查看對話，最新訊息排在最前面。</p>
-      </div>
-      <a href="/">管理群組與使用者名稱</a>
+    <header class="topbar">
+      <h1>LINE 群組對話</h1>
+      <a href="/">集中管理名稱</a>
     </header>
-
-    <div id="status" class="status" role="status" aria-live="polite"></div>
-
-    <section id="workspace" class="layout" aria-label="對話資料">
-      <aside class="sidebar">
-        <div class="side-head"><h2>群組</h2><button id="reload" type="button">重新整理</button></div>
-        <input id="group-search" type="search" placeholder="搜尋群組名稱或 ID" aria-label="搜尋群組">
+    <div class="layout">
+      <aside class="sidebar" aria-label="群組清單">
+        <div class="side-head">
+          <h2>群組</h2>
+          <p>選擇群組查看對話紀錄</p>
+          <input id="group-search" type="search" placeholder="搜尋群組" aria-label="搜尋群組">
+        </div>
         <div id="groups"></div>
       </aside>
-      <section class="conversation" aria-label="群組訊息">
+      <section class="conversation" aria-label="對話內容">
         <div class="conversation-head">
-          <div><h2 id="conversation-title">請選擇群組</h2><p id="conversation-id"></p></div>
-          <span id="message-count" class="group-meta"></span>
+          <div class="title-row">
+            <h2 id="conversation-title">請選擇群組</h2>
+            <span class="spacer"></span>
+            <button id="rename-group" class="subtle" type="button" hidden>群組改名</button>
+          </div>
+          <div id="conversation-meta" class="meta"></div>
+          <form id="search-form" class="search-row" hidden>
+            <input id="message-search" type="search" placeholder="搜尋這個群組的文字訊息" aria-label="搜尋對話" maxlength="100">
+            <button class="subtle" type="submit">搜尋</button>
+            <button id="clear-search" class="subtle" type="button" hidden>返回對話</button>
+          </form>
         </div>
-        <div id="messages"><div class="empty">請先選擇左側群組。</div></div>
-        <div class="footer"><button id="load-more" type="button" hidden>載入更早訊息</button></div>
+        <div id="status" class="status" role="status" aria-live="polite"></div>
+        <div id="messages-scroll" class="messages-scroll">
+          <div id="messages"><div class="empty">請選擇左側群組。</div></div>
+        </div>
       </section>
-    </section>
+    </div>
   </main>
-
+  <dialog id="rename-dialog" aria-labelledby="dialog-title">
+    <form id="rename-form">
+      <h2 id="dialog-title">設定名稱</h2>
+      <p id="dialog-description"></p>
+      <input id="new-name" type="text" maxlength="80" placeholder="輸入自訂名稱" aria-label="自訂名稱">
+      <div class="dialog-actions">
+        <button id="reset-name" class="subtle" type="button">恢復 LINE 名稱</button>
+        <button id="cancel-name" class="subtle" type="button">取消</button>
+        <button class="primary" type="submit">儲存</button>
+      </div>
+    </form>
+  </dialog>
   <script>
-    const state = { groups: [], selected: null, offset: 0, pageSize: 30, requestId: 0, urls: [] };
-    const groupList = document.getElementById("groups");
-    const messageList = document.getElementById("messages");
-    const status = document.getElementById("status");
+    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, requestId: 0, mode: "chat", edit: null };
+    const groupsNode = document.getElementById("groups");
+    const messagesNode = document.getElementById("messages");
+    const scrollNode = document.getElementById("messages-scroll");
+    const olderButton = document.createElement("button");
+    olderButton.className = "subtle older";
+    olderButton.type = "button";
+    olderButton.textContent = "載入更早訊息";
 
-    function tell(message, type = "") {
-      status.textContent = message;
-      status.className = `status ${type}`;
-    }
-    function el(tag, className, value) {
+    function element(tag, className, value) {
       const node = document.createElement(tag);
       if (className) node.className = className;
       if (value !== undefined) node.textContent = value;
       return node;
     }
-    function time(value) {
-      const date = new Date(value);
-      return Number.isNaN(date.getTime()) ? "時間不明" : date.toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false });
+    function tell(message) { document.getElementById("status").textContent = message; }
+    function dateOf(value) { return new Date(value).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei" }); }
+    function timeOf(value) { return new Date(value).toLocaleTimeString("zh-TW", { timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", hour12: false }); }
+    function shortTime(value) {
+      return dateOf(value) === dateOf(Date.now()) ? timeOf(value) : dateOf(value);
     }
-    function size(value) {
+    function sizeOf(value) {
       if (value == null) return "";
-      return value < 1024 * 1024 ? `${Math.ceil(value / 1024)} KB` : `${(value / 1024 / 1024).toFixed(1)} MB`;
+      return value < 1048576 ? `${Math.ceil(value / 1024)} KB` : `${(value / 1048576).toFixed(1)} MB`;
     }
-    async function api(path) {
-      const response = await fetch(path);
-      if (!response.ok) {
-        throw new Error(`讀取失敗（HTTP ${response.status}）`);
-      }
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: options.body ? { "Content-Type": "application/json" } : {},
+      });
+      if (!response.ok) throw new Error(`操作失敗（HTTP ${response.status}）`);
       return response.json();
-    }
-    function clearMedia() {
-      for (const url of state.urls) URL.revokeObjectURL(url);
-      state.urls = [];
     }
     function renderGroups() {
       const query = document.getElementById("group-search").value.trim().toLocaleLowerCase();
-      groupList.replaceChildren();
-      const groups = state.groups.filter(group =>
-        [group.id, group.display_name].some(value => value.toLocaleLowerCase().includes(query))
-      );
-      if (!groups.length) {
-        groupList.append(el("div", "empty", query ? "找不到群組。" : "目前沒有群組訊息。"));
+      groupsNode.replaceChildren();
+      const filtered = state.groups.filter(group => [group.id, group.display_name].some(value => value.toLocaleLowerCase().includes(query)));
+      if (!filtered.length) {
+        groupsNode.append(element("div", "empty", query ? "找不到群組。" : "目前沒有群組訊息。"));
         return;
       }
-      for (const group of groups) {
-        const button = el("button", `group${group.id === state.selected ? " active" : ""}`);
+      for (const group of filtered) {
+        const button = element("button", `group${group.id === state.selected ? " active" : ""}`);
         button.type = "button";
-        button.append(el("span", "group-name", group.display_name));
-        button.append(el("span", "group-meta", `${group.message_count} 則訊息 · ${time(group.last_timestamp)}`));
+        const top = element("span", "group-top");
+        top.append(element("span", "group-name", group.display_name));
+        top.append(element("span", "group-time", shortTime(group.last_timestamp)));
+        button.append(top, element("span", "group-preview", group.last_preview || "最新訊息"));
         button.addEventListener("click", () => selectGroup(group.id));
-        groupList.append(button);
+        groupsNode.append(button);
       }
     }
-    async function loadGroups(preserveSelection = false) {
-      const previous = preserveSelection ? state.selected : null;
+    async function loadGroups(keepSelection = false) {
+      const previous = keepSelection ? state.selected : null;
       state.groups = await api("/api/conversations");
       const chosen = state.groups.find(group => group.id === previous) || state.groups[0];
+      renderGroups();
       if (chosen) await selectGroup(chosen.id);
       else {
         state.selected = null;
-        renderGroups();
-        messageList.replaceChildren(el("div", "empty", "目前沒有群組訊息。"));
-        document.getElementById("load-more").hidden = true;
+        messagesNode.replaceChildren(element("div", "empty", "目前沒有群組訊息。"));
       }
     }
     async function selectGroup(groupId) {
       state.selected = groupId;
+      state.rows = [];
       state.offset = 0;
+      state.mode = "chat";
       state.requestId++;
-      clearMedia();
+      tell("");
       const group = state.groups.find(item => item.id === groupId);
       document.getElementById("conversation-title").textContent = group.display_name;
-      document.getElementById("conversation-id").textContent = `群組 ID：${group.id}`;
-      document.getElementById("message-count").textContent = `共 ${group.message_count} 則`;
-      messageList.replaceChildren(el("div", "empty", "讀取中…"));
+      document.getElementById("conversation-meta").textContent = `共 ${group.message_count} 則訊息`;
+      document.getElementById("rename-group").hidden = false;
+      document.getElementById("search-form").hidden = false;
+      document.getElementById("message-search").value = "";
+      document.getElementById("clear-search").hidden = true;
+      messagesNode.replaceChildren(element("div", "empty", "讀取中…"));
       renderGroups();
-      await loadMessages(true);
-    }
-    async function loadMessages(firstPage = false) {
-      if (!state.selected) return;
-      const current = state.requestId;
-      const button = document.getElementById("load-more");
-      button.disabled = true;
-      try {
-        const path = `/api/conversations/${encodeURIComponent(state.selected)}/messages?limit=${state.pageSize}&offset=${state.offset}`;
-        const rows = await api(path);
-        if (current !== state.requestId) return;
-        if (firstPage) messageList.replaceChildren();
-        for (const row of rows) messageList.append(messageCard(row));
-        state.offset += rows.length;
-        button.hidden = rows.length < state.pageSize;
-        if (state.offset === 0) messageList.append(el("div", "empty", "這個群組目前沒有訊息。"));
-        tell("", "");
-      } catch (error) {
-        if (current === state.requestId) tell(error.message, "error");
-      } finally {
-        if (current === state.requestId) button.disabled = false;
-      }
+      await loadOlder();
     }
     function messageCard(row) {
-      const card = el("article", "message");
-      const head = el("div", "message-head");
-      head.append(el("span", "sender", row.sender_name));
-      head.append(el("time", "time", time(row.line_timestamp)));
+      const card = element("article", "message");
+      const head = element("div", "message-head");
+      const sender = element("button", "sender", row.sender_name);
+      sender.type = "button";
+      sender.title = row.user_id ? "點擊修改顯示名稱" : "使用者 ID 未知";
+      sender.disabled = !row.user_id;
+      if (row.user_id) sender.addEventListener("click", () => openRename("users", row.user_id));
+      head.append(sender, element("time", "time", timeOf(row.line_timestamp)));
       card.append(head);
       if (row.message_type === "text") {
-        card.append(el("div", "body", row.text_content || ""));
+        card.append(element("div", "bubble", row.text_content || ""));
         return card;
       }
-      const labels = { image: "照片", video: "影片", file: "檔案" };
-      const label = labels[row.message_type] || row.message_type;
-      const detail = row.file_name ? `${label}：${row.file_name}` : label;
-      card.append(el("div", "type", `${detail}${row.file_size == null ? "" : ` · ${size(row.file_size)}`}`));
       if (!row.has_media) {
-        card.append(el("div", "type", "媒體尚未下載完成"));
+        card.append(element("div", "bubble", "媒體尚未下載完成"));
         return card;
       }
-      const action = el("button", "media-button", row.message_type === "image" ? "顯示照片" : row.message_type === "video" ? "播放影片" : "下載檔案");
-      const view = el("div", "media-view");
-      card.append(action, view);
-      action.addEventListener("click", async () => {
-        action.disabled = true;
-        try {
-          const response = await fetch(`/api/messages/${row.id}/media`);
-          if (!response.ok) throw new Error(`媒體讀取失敗（HTTP ${response.status}）`);
-          const url = URL.createObjectURL(await response.blob());
-          state.urls.push(url);
-          if (row.message_type === "file") {
-            const link = el("a");
-            link.href = url;
-            link.download = row.file_name || `檔案-${row.id}`;
-            link.click();
-            action.disabled = false;
-          } else {
-            const media = el(row.message_type === "image" ? "img" : "video");
-            media.src = url;
-            if (row.message_type === "image") media.alt = `${row.sender_name} 傳送的照片`;
-            else media.controls = true;
-            view.append(media);
-            action.hidden = true;
-          }
-        } catch (error) {
-          tell(error.message, "error");
-          action.disabled = false;
-        }
-      });
+      const url = `/api/messages/${row.id}/media`;
+      if (row.message_type === "image") {
+        const link = element("a", "media-card");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        const image = element("img");
+        image.src = url;
+        image.loading = "lazy";
+        image.alt = `${row.sender_name} 傳送的照片`;
+        link.append(image);
+        card.append(link);
+      } else if (row.message_type === "file") {
+        const link = element("a", "file-link", `📎 ${row.file_name || "檔案"}${row.file_size == null ? "" : ` · ${sizeOf(row.file_size)}`}`);
+        link.href = url;
+        link.download = row.file_name || `檔案-${row.id}`;
+        card.append(link);
+      } else {
+        const box = element("div", "media-card");
+        const button = element("button", "subtle", "播放影片");
+        button.type = "button";
+        button.addEventListener("click", () => {
+          const video = element("video");
+          video.src = url;
+          video.controls = true;
+          video.preload = "metadata";
+          button.replaceWith(video);
+        });
+        box.append(button);
+        card.append(box);
+      }
       return card;
     }
-    loadGroups().catch(error => tell(error.message, "error"));
-    document.getElementById("reload").addEventListener("click", async () => {
-      try { await loadGroups(true); } catch (error) { tell(error.message, "error"); }
-    });
+    function renderMessages() {
+      messagesNode.replaceChildren();
+      if (state.mode === "chat" && state.offset >= state.pageSize) messagesNode.append(olderButton);
+      if (!state.rows.length) {
+        messagesNode.append(element("div", "empty", "這個群組目前沒有訊息。"));
+        return;
+      }
+      let day = "";
+      for (const row of [...state.rows].reverse()) {
+        const nextDay = dateOf(row.line_timestamp);
+        if (nextDay !== day) {
+          messagesNode.append(element("div", "date", nextDay));
+          day = nextDay;
+        }
+        messagesNode.append(messageCard(row));
+      }
+    }
+    async function loadOlder() {
+      if (!state.selected || state.mode !== "chat") return;
+      const current = state.requestId;
+      olderButton.disabled = true;
+      const wasInitial = state.offset === 0;
+      const beforeHeight = scrollNode.scrollHeight;
+      const beforeTop = scrollNode.scrollTop;
+      try {
+        const rows = await api(`/api/conversations/${encodeURIComponent(state.selected)}/messages?limit=${state.pageSize}&offset=${state.offset}`);
+        if (current !== state.requestId) return;
+        state.rows.push(...rows);
+        state.offset += rows.length;
+        renderMessages();
+        olderButton.hidden = rows.length < state.pageSize;
+        scrollNode.scrollTop = wasInitial ? scrollNode.scrollHeight : scrollNode.scrollHeight - beforeHeight + beforeTop;
+        tell("");
+      } catch (error) {
+        if (current === state.requestId) tell(error.message);
+      } finally {
+        if (current === state.requestId) olderButton.disabled = false;
+      }
+    }
+    async function searchMessages(query) {
+      if (!state.selected) return;
+      state.mode = "search";
+      const current = ++state.requestId;
+      tell("");
+      document.getElementById("clear-search").hidden = false;
+      messagesNode.replaceChildren(element("div", "empty", "搜尋中…"));
+      try {
+        const rows = await api(`/api/conversations/${encodeURIComponent(state.selected)}/search?q=${encodeURIComponent(query)}`);
+        if (current !== state.requestId) return;
+        messagesNode.replaceChildren(element("p", "result-head", `找到 ${rows.length} 則文字訊息${rows.length === 50 ? "（最多顯示最新 50 則）" : ""}`));
+        for (const row of rows) messagesNode.append(messageCard(row));
+        if (!rows.length) messagesNode.append(element("div", "empty", "沒有符合的訊息。"));
+        scrollNode.scrollTop = 0;
+      } catch (error) {
+        if (current === state.requestId) tell(error.message);
+      }
+    }
+    async function openRename(kind, id) {
+      state.edit = { kind, id };
+      const dialog = document.getElementById("rename-dialog");
+      document.getElementById("dialog-title").textContent = kind === "groups" ? "修改群組名稱" : "修改成員名稱";
+      document.getElementById("dialog-description").textContent = `ID：${id}`;
+      const field = document.getElementById("new-name");
+      field.value = "";
+      dialog.showModal();
+      try {
+        const records = await api(`/api/${kind}`);
+        if (state.edit?.id === id) field.value = records.find(item => item.id === id)?.custom_name || "";
+      } catch (error) { tell(error.message); }
+      field.focus();
+    }
+    async function saveName(value) {
+      const { kind, id } = state.edit;
+      await api(`/api/${kind}/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ custom_name: value }) });
+      document.getElementById("rename-dialog").close();
+      state.edit = null;
+      await loadGroups(true);
+    }
+    olderButton.addEventListener("click", loadOlder);
     document.getElementById("group-search").addEventListener("input", renderGroups);
-    document.getElementById("load-more").addEventListener("click", () => loadMessages());
-    window.addEventListener("pagehide", clearMedia);
+    document.getElementById("rename-group").addEventListener("click", () => openRename("groups", state.selected));
+    document.getElementById("search-form").addEventListener("submit", event => {
+      event.preventDefault();
+      const query = document.getElementById("message-search").value.trim();
+      if (query) searchMessages(query);
+    });
+    document.getElementById("clear-search").addEventListener("click", () => {
+      state.mode = "chat";
+      state.requestId++;
+      document.getElementById("message-search").value = "";
+      document.getElementById("clear-search").hidden = true;
+      renderMessages();
+      scrollNode.scrollTop = scrollNode.scrollHeight;
+    });
+    document.getElementById("rename-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const value = document.getElementById("new-name").value.trim();
+      if (!value) return tell("請輸入名稱，或按「恢復 LINE 名稱」。");
+      try { await saveName(value); } catch (error) { tell(error.message); }
+    });
+    document.getElementById("reset-name").addEventListener("click", async () => {
+      try { await saveName(null); } catch (error) { tell(error.message); }
+    });
+    document.getElementById("cancel-name").addEventListener("click", () => document.getElementById("rename-dialog").close());
+    document.getElementById("rename-dialog").addEventListener("close", () => { state.edit = null; });
+    loadGroups().catch(error => tell(error.message));
   </script>
 </body>
 </html>

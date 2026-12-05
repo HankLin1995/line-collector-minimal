@@ -158,6 +158,7 @@ class WebhookTests(unittest.TestCase):
         self.assertEqual([group["id"] for group in groups], ["group-2", "group-1"])
         self.assertEqual(groups[1]["display_name"], "工地 A")
         self.assertEqual(groups[1]["message_count"], 2)
+        self.assertEqual(groups[1]["last_preview"], "later")
         latest = self.client.get(
             "/api/conversations/group-1/messages?limit=1"
         ).json()
@@ -167,6 +168,10 @@ class WebhookTests(unittest.TestCase):
         self.assertEqual(latest[0]["text_content"], "later")
         self.assertEqual(latest[0]["sender_name"], "主任")
         self.assertEqual(older[0]["text_content"], "earlier")
+        matches = self.client.get("/api/conversations/group-1/search?q=earlier").json()
+        self.assertEqual([item["text_content"] for item in matches], ["earlier"])
+        self.assertEqual(self.client.get("/api/conversations/group-1/search?q=%25").json(), [])
+        self.assertEqual(self.client.get("/api/conversations/group-1/search?q=").status_code, 422)
         self.assertEqual(
             self.client.get("/api/conversations/group-1/messages?limit=101").status_code,
             422,
