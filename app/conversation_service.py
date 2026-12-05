@@ -7,6 +7,14 @@ from app.database import get_connection
 from app.schemas import ConversationGroup, ConversationMessage
 
 
+def _stored_media(file_path: str | None) -> Path | None:
+    if not file_path:
+        return None
+    root = settings.upload_dir.resolve()
+    path = (root / file_path).resolve()
+    return path if path.is_relative_to(root) and path.is_file() else None
+
+
 def list_conversations() -> list[ConversationGroup]:
     with get_connection() as connection:
         rows = connection.execute(
@@ -51,7 +59,7 @@ def _message_rows(rows) -> list[ConversationMessage]:
             file_name=row["file_name"],
             file_size=row["file_size"],
             line_timestamp=row["line_timestamp"],
-            has_media=bool(row["file_path"]),
+            has_media=_stored_media(row["file_path"]) is not None,
         )
         for row in rows
     ]
@@ -98,10 +106,9 @@ def media_file(message_id: int) -> tuple[Path, str, str | None, str] | None:
             "FROM messages WHERE id = ?",
             (message_id,),
         ).fetchone()
-    if row is None or not row["file_path"] or row["message_type"] == "text":
+    if row is None or row["message_type"] == "text":
         return None
-    root = settings.upload_dir.resolve()
-    path = (root / row["file_path"]).resolve()
-    if not path.is_relative_to(root) or not path.is_file():
+    path = _stored_media(row["file_path"])
+    if path is None:
         return None
     return path, row["mime_type"] or "application/octet-stream", row["file_name"], row["message_type"]

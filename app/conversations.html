@@ -227,7 +227,7 @@
         return card;
       }
       if (!row.has_media) {
-        card.append(element("div", "bubble", "媒體尚未下載完成"));
+        card.append(element("div", "bubble", "媒體目前無法讀取"));
         return card;
       }
       const url = `/api/messages/${row.id}/media`;

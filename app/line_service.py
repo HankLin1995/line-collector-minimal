@@ -82,7 +82,8 @@ def save_webhook_messages(events: list[object]) -> list[str]:
                 row = connection.execute(
                     "SELECT file_path FROM messages WHERE line_message_id = ?", (message_id,)
                 ).fetchone()
-                if row and not row["file_path"] and message_id not in media_ids:
+                available = row and row["file_path"] and (settings.upload_dir / row["file_path"]).is_file()
+                if row and not available and message_id not in media_ids:
                     media_ids.append(message_id)
             logger.info("Stored LINE %s message %s", message_type, message_id)
     return media_ids
@@ -98,7 +99,7 @@ async def download_media(message_id: str) -> None:
             "SELECT file_name, file_path, message_type FROM messages WHERE line_message_id = ?",
             (message_id,),
         ).fetchone()
-    if row is None or row["file_path"]:
+    if row is None or (row["file_path"] and (settings.upload_dir / row["file_path"]).is_file()):
         return
 
     # The LINE message ID becomes a digest so no user-controlled path is used.

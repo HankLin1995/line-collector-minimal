@@ -130,6 +130,14 @@ class WebhookTests(unittest.TestCase):
             self.assertEqual((self.settings.upload_dir / row["file_path"]).read_bytes(), content)
             media_url = f"/api/messages/{row['id']}/media"
             self.assertEqual(self.client.get(media_url).content, content)
+        image_row = next(row for row in rows if row["message_type"] == "image")
+        image_path = self.settings.upload_dir / image_row["file_path"]
+        image_path.unlink()
+        listed = self.client.get("/api/conversations/group-1/messages").json()
+        self.assertFalse(next(item for item in listed if item["id"] == image_row["id"])["has_media"])
+        with patch.object(line_service.httpx, "AsyncClient", side_effect=fake_client):
+            self.assertEqual(self.send({"events": [self.event("image-1", "image")]}).status_code, 200)
+        self.assertTrue(image_path.is_file())
         with database.get_connection() as connection:
             connection.execute(
                 "UPDATE messages SET file_path = '../README.md' WHERE id = ?",
