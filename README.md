@@ -9,6 +9,7 @@
 - 健康檢查 API
 - LINE Webhook 簽章驗證及文字、照片、影片、檔案接收
 - 群組與使用者名稱：取得 LINE 名稱，也可自訂顯示名稱
+- 群組對話總覽：依群組查看文字與媒體訊息
 
 只處理 Bot 已加入群組後收到的新訊息。文字存入 SQLite；媒體內容下載到 `uploads/`，路徑及相關資訊存入 SQLite。
 
@@ -94,6 +95,8 @@ https://test.civil-manager.com/webhook
 
 可開啟 `https://test.civil-manager.com/`（或本機 `http://localhost:8000/`）使用簡易管理頁面。輸入 `.env` 中的 `ADMIN_API_KEY` 後，即可搜尋、改名、清除自訂名稱及重新抓取 LINE 名稱。網頁不會保存金鑰，重新整理後需要再次輸入。
 
+群組對話總覽位於 `https://test.civil-manager.com/conversations`。輸入相同管理金鑰後，可選擇群組、查看最新訊息、載入更早訊息，並依需要查看照片、播放影片或下載檔案。照片與影片在點選時才載入。
+
 管理 API 使用 `.env` 中的 `ADMIN_API_KEY`，請設定一個隨機且私密的值並重新啟動 Docker。所有管理請求都需帶 `X-Admin-Key` 標頭；Webhook 和健康檢查不需要。可在 `/docs` 查看並操作 API：
 
 | 方法 | 路徑 | 用途 |
@@ -104,6 +107,9 @@ https://test.civil-manager.com/webhook
 | PATCH | `/api/users/{user_id}` | 設定使用者自訂名稱 |
 | POST | `/api/groups/{group_id}/refresh` | 重新取得 LINE 群組名稱 |
 | POST | `/api/users/{user_id}/refresh` | 重新取得 LINE 成員名稱 |
+| GET | `/api/conversations` | 各群組的訊息數與最新時間 |
+| GET | `/api/conversations/{group_id}/messages?limit=30&offset=0` | 分頁讀取群組訊息，最新在前 |
+| GET | `/api/messages/{message_id}/media` | 讀取單筆照片、影片或檔案 |
 
 `PATCH` 的 JSON 格式是 `{"custom_name":"工地 A 群"}`；傳入 `null` 可清除自訂名稱，恢復使用 LINE 名稱。已存的舊訊息 ID 會自動加入清單；必要時可用 `refresh` 補抓名稱。
 

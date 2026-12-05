@@ -13,7 +13,9 @@ from unittest.mock import AsyncMock, patch
 import httpx
 from fastapi.testclient import TestClient
 
-from app import api, config, database, line_service, main, name_service, names_api
+from app import (
+    api, config, conversation_service, database, line_service, main, name_service, names_api,
+)
 
 
 class WebhookTests(unittest.TestCase):
@@ -31,7 +33,7 @@ class WebhookTests(unittest.TestCase):
         )
         stack = ExitStack()
         self.addCleanup(stack.close)
-        for module in (api, database, line_service, main, name_service, names_api):
+        for module in (api, conversation_service, database, line_service, main, name_service, names_api):
             stack.enter_context(patch.object(module, "settings", self.settings))
         self.auto_refresh = stack.enter_context(
             patch.object(api, "refresh_line_name", new_callable=AsyncMock)
@@ -63,10 +65,10 @@ class WebhookTests(unittest.TestCase):
         self.assertEqual(self.send({"events": []}, signature="bad").status_code, 401)
 
     def test_name_management_page_is_served_without_embedded_key(self):
-        for path in ("/", "/index.html"):
+        for path in ("/", "/index.html", "/conversations"):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200)
-            self.assertIn("LINE 名稱管理", response.text)
+            self.assertIn("LINE", response.text)
             self.assertNotIn("test-admin-key", response.text)
 
     def test_text_is_stored_once_and_non_group_is_skipped(self):
@@ -126,6 +128,56 @@ class WebhookTests(unittest.TestCase):
             self.assertEqual(row["mime_type"], mime_type)
             self.assertEqual(row["file_size"], len(content))
             self.assertEqual((self.settings.upload_dir / row["file_path"]).read_bytes(), content)
+            media_url = f"/api/messages/{row['id']}/media"
+            self.assertEqual(self.client.get(media_url).status_code, 401)
+            self.assertEqual(
+                self.client.get(media_url, headers={"X-Admin-Key": "test-admin-key"}).content,
+                content,
+            )
+        with database.get_connection() as connection:
+            connection.execute(
+                "UPDATE messages SET file_path = '../README.md' WHERE id = ?",
+                (rows[0]["id"],),
+            )
+        self.assertEqual(
+            self.client.get(
+                f"/api/messages/{rows[0]['id']}/media",
+                headers={"X-Admin-Key": "test-admin-key"},
+            ).status_code,
+            404,
+        )
+
+    def test_conversation_overview_uses_names_and_pagination(self):
+        first = self.event("first", "text", text="earlier")
+        second = self.event("second", "text", text="later")
+        second["timestamp"] = 123456790
+        other = self.event("other", "text", text="other group")
+        other["source"]["groupId"] = "group-2"
+        other["timestamp"] = 123456791
+        self.send({"events": [first, second, other]})
+        headers = {"X-Admin-Key": "test-admin-key"}
+        self.client.patch("/api/groups/group-1", headers=headers, json={"custom_name": "工地 A"})
+        self.client.patch("/api/users/user-1", headers=headers, json={"custom_name": "主任"})
+        self.assertEqual(self.client.get("/api/conversations").status_code, 401)
+        group_response = self.client.get("/api/conversations", headers=headers)
+        self.assertEqual(group_response.headers["cache-control"], "no-store")
+        groups = group_response.json()
+        self.assertEqual([group["id"] for group in groups], ["group-2", "group-1"])
+        self.assertEqual(groups[1]["display_name"], "工地 A")
+        self.assertEqual(groups[1]["message_count"], 2)
+        latest = self.client.get(
+            "/api/conversations/group-1/messages?limit=1", headers=headers
+        ).json()
+        older = self.client.get(
+            "/api/conversations/group-1/messages?limit=1&offset=1", headers=headers
+        ).json()
+        self.assertEqual(latest[0]["text_content"], "later")
+        self.assertEqual(latest[0]["sender_name"], "主任")
+        self.assertEqual(older[0]["text_content"], "earlier")
+        self.assertEqual(
+            self.client.get("/api/conversations/group-1/messages?limit=101", headers=headers).status_code,
+            422,
+        )
 
     def test_same_photo_reuses_file_and_different_photo_does_not(self):
         real_async_client = httpx.AsyncClient

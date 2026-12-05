@@ -1,0 +1,74 @@
+"""Read-only conversation queries; the frontend never opens SQLite."""
+
+from pathlib import Path
+
+from app.config import settings
+from app.database import get_connection
+from app.schemas import ConversationGroup, ConversationMessage
+
+
+def list_conversations() -> list[ConversationGroup]:
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT m.group_id, COUNT(*) AS message_count,
+                      MAX(m.line_timestamp) AS last_timestamp,
+                      COALESCE(n.custom_name, n.line_name, m.group_id) AS display_name
+               FROM messages AS m
+               LEFT JOIN names AS n ON n.kind = 'group' AND n.line_id = m.group_id
+               GROUP BY m.group_id
+               ORDER BY last_timestamp DESC, m.group_id"""
+        ).fetchall()
+    return [
+        ConversationGroup(
+            id=row["group_id"],
+            display_name=row["display_name"],
+            message_count=row["message_count"],
+            last_timestamp=row["last_timestamp"],
+        )
+        for row in rows
+    ]
+
+
+def list_messages(group_id: str, limit: int, offset: int) -> list[ConversationMessage]:
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT m.id, m.user_id, m.message_type, m.text_content,
+                      m.file_name, m.file_size, m.file_path, m.line_timestamp,
+                      COALESCE(n.custom_name, n.line_name, m.user_id, '未知使用者') AS sender_name
+               FROM messages AS m
+               LEFT JOIN names AS n ON n.kind = 'user' AND n.line_id = m.user_id
+               WHERE m.group_id = ?
+               ORDER BY m.line_timestamp DESC, m.id DESC
+               LIMIT ? OFFSET ?""",
+            (group_id, limit, offset),
+        ).fetchall()
+    return [
+        ConversationMessage(
+            id=row["id"],
+            user_id=row["user_id"],
+            sender_name=row["sender_name"],
+            message_type=row["message_type"],
+            text_content=row["text_content"],
+            file_name=row["file_name"],
+            file_size=row["file_size"],
+            line_timestamp=row["line_timestamp"],
+            has_media=bool(row["file_path"]),
+        )
+        for row in rows
+    ]
+
+
+def media_file(message_id: int) -> tuple[Path, str, str | None, str] | None:
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT message_type, file_path, mime_type, file_name "
+            "FROM messages WHERE id = ?",
+            (message_id,),
+        ).fetchone()
+    if row is None or not row["file_path"] or row["message_type"] == "text":
+        return None
+    root = settings.upload_dir.resolve()
+    path = (root / row["file_path"]).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        return None
+    return path, row["mime_type"] or "application/octet-stream", row["file_name"], row["message_type"]
