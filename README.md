@@ -149,6 +149,16 @@ Agent 端點需要在 `.env` 設定 `HERMES_AGENT_TOKEN`，並在每次請求提
 
 若分析失敗，送出 `{"status":"failed","tags":[],"model":"hermes-v1","error":"失敗原因"}`。報表查詢回傳有效標籤、備註、照片 URL、媒體是否存在及標籤來源；最多每頁 100 筆。這些 API 提供資料，尚不包含實際的照片判讀或報表檔案生成。
 
+## Hermes Agent skill
+
+可將 [`.hermes/skills/line-construction-photos/SKILL.md`](.hermes/skills/line-construction-photos/SKILL.md) 交給 Hermes Agent。若 Hermes 在此 Git 專案內執行，依其提示執行 `hermes skills trust`，再開新工作階段；若在其他主機執行，可安裝 GitHub 上的單檔 skill：
+
+```text
+hermes skills install https://raw.githubusercontent.com/HankLin1995/line-collector-minimal/main/.hermes/skills/line-construction-photos/SKILL.md
+```
+
+在 Hermes 的執行環境另外設定與本專案 `.env` 相同的 `HERMES_AGENT_TOKEN`。不要將 token 寫入 skill 或 Git。skill 說明如何取待分析照片、讀取原圖、回寫 AI 標籤、重試失敗及查詢報表；它本身不會建立定時任務。
+
 測試：
 
 ```powershell
