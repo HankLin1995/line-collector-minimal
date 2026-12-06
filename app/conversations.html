@@ -150,7 +150,7 @@
             <button id="rename-group" class="subtle" type="button" hidden>群組改名</button>
           </div>
           <div id="conversation-meta" class="meta"></div>
-          <div id="sync-status" class="sync-status">每 10 秒自動更新</div>
+          <div id="sync-status" class="sync-status">每 30 秒自動更新</div>
           <div id="view-tabs" class="view-tabs" role="tablist" aria-label="檢視方式" hidden>
             <button id="view-chat" class="view-tab active" role="tab" aria-selected="true" type="button">對話</button>
             <button id="view-photos" class="view-tab" role="tab" aria-selected="false" type="button">照片牆</button>
@@ -689,7 +689,7 @@
         } else if (latest.length && !selected) {
           await selectGroup(latest[0].id);
         }
-        indicator.textContent = `已更新 ${timeOf(Date.now())} · 每 10 秒自動更新`;
+        indicator.textContent = `已更新 ${timeOf(Date.now())} · 每 30 秒自動更新`;
       } catch (error) {
         indicator.textContent = "更新失敗，稍後重試";
       } finally {
@@ -831,7 +831,7 @@
     document.getElementById("cancel-name").addEventListener("click", () => document.getElementById("rename-dialog").close());
     document.getElementById("rename-dialog").addEventListener("close", () => { state.edit = null; });
     loadGroups().catch(error => tell(error.message));
-    setInterval(pollUpdates, 10000);
+    setInterval(pollUpdates, 30000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) pollUpdates(); });
   </script>
 </body>
