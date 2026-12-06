@@ -7,11 +7,13 @@ import tempfile
 import unittest
 from contextlib import ExitStack
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app import (
     api, config, conversation_service, database, line_service, main, name_service, names_api,
@@ -218,6 +220,42 @@ class WebhookTests(unittest.TestCase):
         self.assertEqual(rows[0]["content_sha256"], hashlib.sha256(b"same-photo").hexdigest())
         self.assertNotEqual(rows[1]["file_path"], rows[2]["file_path"])
         self.assertEqual(len(list((self.settings.upload_dir / "images").iterdir())), 2)
+
+    def test_photo_wall_filters_groups_paginates_and_serves_thumbnail(self):
+        image_data = BytesIO()
+        Image.new("RGB", (800, 600), "green").save(image_data, format="JPEG")
+        content = image_data.getvalue()
+        real_async_client = httpx.AsyncClient
+
+        def fake_client(*args, **kwargs):
+            return real_async_client(
+                transport=httpx.MockTransport(
+                    lambda request: httpx.Response(200, headers={"content-type": "image/jpeg"}, content=content)
+                ),
+                *args,
+                **kwargs,
+            )
+
+        first = self.event("photo-a", "image")
+        second = self.event("photo-b", "image")
+        second["timestamp"] += 86400000
+        other = self.event("photo-c", "image")
+        other["source"]["groupId"] = "group-2"
+        with patch.object(line_service.httpx, "AsyncClient", side_effect=fake_client):
+            self.send({"events": [first, second, other, self.event("words", "text", text="hello")]})
+        latest = self.client.get("/api/conversations/group-1/photos?limit=1").json()
+        older = self.client.get("/api/conversations/group-1/photos?limit=1&offset=1").json()
+        self.assertEqual(len(latest), 1)
+        self.assertEqual(len(older), 1)
+        self.assertGreater(latest[0]["line_timestamp"], older[0]["line_timestamp"])
+        self.assertTrue(latest[0]["has_media"])
+        self.assertEqual(self.client.get("/api/conversations/group-1/photos?limit=101").status_code, 422)
+        response = self.client.get(f"/api/messages/{latest[0]['id']}/thumbnail")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "image/jpeg")
+        with Image.open(BytesIO(response.content)) as thumbnail:
+            self.assertLessEqual(max(thumbnail.size), 400)
+        self.assertEqual(self.client.get(f"/api/messages/{older[0]['id']}/thumbnail").content, response.content)
 
     def test_existing_database_gets_hash_column(self):
         legacy_path = self.settings.database_path.parent / "legacy.db"

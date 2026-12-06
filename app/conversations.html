@@ -38,6 +38,9 @@
     .title-row { display: flex; align-items: center; gap: 12px; }
     .title-row h2 { min-width: 0; overflow-wrap: anywhere; }
     .meta { margin-top: 3px; color: #758178; font-size: 12px; }
+    .view-tabs { display: flex; gap: 6px; margin-top: 14px; }
+    .view-tab { border: 0; border-radius: 8px; padding: 8px 14px; background: transparent; color: #65766a; }
+    .view-tab.active { background: #e4f6e9; color: #087b38; font-weight: 700; }
     .spacer { flex: 1; }
     .subtle { border: 1px solid #d2ded5; border-radius: 8px; padding: 7px 10px; background: #fff; color: #31543b; }
     .subtle:hover { background: #edf7ef; }
@@ -62,6 +65,15 @@
     .status { min-height: 0; color: #b42318; font-size: 14px; }
     .status:not(:empty) { padding: 8px 20px; background: #fff4f2; }
     .result-head { margin: 0 0 14px; color: #68776b; font-size: 14px; }
+    .photo-section { margin-bottom: 28px; }
+    .photo-date { margin: 10px 0 12px; color: #526457; font-size: 15px; font-weight: 700; }
+    .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 7px; }
+    .photo-tile { position: relative; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #e2e9e3; color: #526457; }
+    .photo-tile:hover { outline: 3px solid #8bd6a4; outline-offset: -3px; }
+    .photo-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .photo-label { position: absolute; inset: auto 0 0; padding: 20px 9px 7px; background: linear-gradient(transparent, #13251bcc); color: #fff; font-size: 12px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0; }
+    .photo-tile:hover .photo-label, .photo-tile:focus-visible .photo-label { opacity: 1; }
+    .photo-more { display: block; margin: 16px auto 0; }
     dialog { width: min(92vw, 420px); border: 1px solid #d9e4dc; border-radius: 14px; padding: 22px; box-shadow: 0 18px 70px #17301c33; }
     dialog::backdrop { background: #1f332677; }
     dialog h2 { margin-bottom: 7px; }
@@ -69,6 +81,17 @@
     dialog input { width: 100%; }
     .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
     .primary { border: 1px solid #0ca04a; border-radius: 8px; padding: 8px 14px; background: #0ca04a; color: #fff; font-weight: 700; }
+    #photo-dialog { width: min(96vw, 1100px); height: min(96vh, 850px); max-width: none; max-height: none; padding: 12px; border: 0; background: #172019; color: #fff; }
+    #photo-dialog::backdrop { background: #0b120deb; }
+    .lightbox { display: flex; flex-direction: column; height: 100%; }
+    .lightbox-head { display: flex; align-items: center; gap: 10px; padding: 2px 6px 10px; }
+    .lightbox-head span { flex: 1; font-size: 14px; }
+    .lightbox-head a { color: #c9f4d5; font-size: 13px; }
+    .lightbox-head button, .lightbox-nav { border: 0; border-radius: 8px; padding: 7px 12px; background: #ffffff22; color: #fff; }
+    .lightbox-head button:hover, .lightbox-nav:hover { background: #ffffff44; }
+    .lightbox-body { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 1; min-height: 0; }
+    .lightbox-body img { display: block; max-width: calc(100% - 95px); max-height: 100%; object-fit: contain; }
+    .lightbox-nav:disabled { opacity: .3; cursor: default; }
     @media (max-width: 740px) {
       .page { padding: 10px; }
       .layout { grid-template-columns: 1fr; height: auto; min-height: 0; overflow: visible; }
@@ -79,6 +102,9 @@
       .conversation { height: min(730px, calc(100vh - 245px)); min-height: 430px; }
       .messages-scroll { padding: 12px; }
       .conversation-head { padding: 12px; }
+      .photo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+      .lightbox-body img { max-width: calc(100% - 68px); }
+      .lightbox-nav { padding: 7px; }
     }
   </style>
 </head>
@@ -105,6 +131,10 @@
             <button id="rename-group" class="subtle" type="button" hidden>群組改名</button>
           </div>
           <div id="conversation-meta" class="meta"></div>
+          <div id="view-tabs" class="view-tabs" role="tablist" aria-label="檢視方式" hidden>
+            <button id="view-chat" class="view-tab active" role="tab" aria-selected="true" type="button">對話</button>
+            <button id="view-photos" class="view-tab" role="tab" aria-selected="false" type="button">照片牆</button>
+          </div>
           <form id="search-form" class="search-row" hidden>
             <input id="message-search" type="search" placeholder="搜尋這個群組的文字訊息" aria-label="搜尋對話" maxlength="100">
             <button class="subtle" type="submit">搜尋</button>
@@ -130,8 +160,22 @@
       </div>
     </form>
   </dialog>
+  <dialog id="photo-dialog" aria-label="照片檢視器">
+    <div class="lightbox">
+      <div class="lightbox-head">
+        <span id="photo-caption"></span>
+        <a id="photo-original" target="_blank" rel="noopener">開啟原圖</a>
+        <button id="close-photo" type="button" aria-label="關閉照片">✕</button>
+      </div>
+      <div class="lightbox-body">
+        <button id="previous-photo" class="lightbox-nav" type="button" aria-label="上一張">❮</button>
+        <img id="full-photo" alt="放大的照片">
+        <button id="next-photo" class="lightbox-nav" type="button" aria-label="下一張">❯</button>
+      </div>
+    </div>
+  </dialog>
   <script>
-    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, requestId: 0, mode: "chat", edit: null };
+    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, photoRows: [], photoOffset: 0, photoPageSize: 60, photoHasMore: false, photoIndex: 0, requestId: 0, mode: "chat", edit: null };
     const groupsNode = document.getElementById("groups");
     const messagesNode = document.getElementById("messages");
     const scrollNode = document.getElementById("messages-scroll");
@@ -139,6 +183,10 @@
     olderButton.className = "subtle older";
     olderButton.type = "button";
     olderButton.textContent = "載入更早訊息";
+    const photoMoreButton = document.createElement("button");
+    photoMoreButton.className = "subtle photo-more";
+    photoMoreButton.type = "button";
+    photoMoreButton.textContent = "載入更多照片";
 
     function element(tag, className, value) {
       const node = document.createElement(tag);
@@ -191,26 +239,68 @@
       if (chosen) await selectGroup(chosen.id);
       else {
         state.selected = null;
+        document.getElementById("view-tabs").hidden = true;
         messagesNode.replaceChildren(element("div", "empty", "目前沒有群組訊息。"));
       }
     }
     async function selectGroup(groupId) {
+      const keepPhotos = state.mode === "photos";
       state.selected = groupId;
       state.rows = [];
       state.offset = 0;
-      state.mode = "chat";
+      state.photoRows = [];
+      state.photoOffset = 0;
+      state.photoHasMore = false;
+      state.mode = keepPhotos ? "photos" : "chat";
       state.requestId++;
       tell("");
       const group = state.groups.find(item => item.id === groupId);
       document.getElementById("conversation-title").textContent = group.display_name;
       document.getElementById("conversation-meta").textContent = `共 ${group.message_count} 則訊息`;
       document.getElementById("rename-group").hidden = false;
-      document.getElementById("search-form").hidden = false;
+      document.getElementById("view-tabs").hidden = false;
+      document.getElementById("search-form").hidden = keepPhotos;
       document.getElementById("message-search").value = "";
       document.getElementById("clear-search").hidden = true;
+      updateViewTabs();
       messagesNode.replaceChildren(element("div", "empty", "讀取中…"));
       renderGroups();
-      await loadOlder();
+      if (keepPhotos) await loadPhotos();
+      else await loadOlder();
+    }
+    function updateViewTabs() {
+      for (const view of ["chat", "photos"]) {
+        const active = view === "photos" ? state.mode === "photos" : state.mode !== "photos";
+        const button = document.getElementById(`view-${view}`);
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-selected", String(active));
+      }
+    }
+    function switchView(view) {
+      if (!state.selected || (view === "photos" && state.mode === "photos")) return;
+      state.requestId++;
+      state.mode = view;
+      tell("");
+      document.getElementById("search-form").hidden = view === "photos";
+      document.getElementById("message-search").value = "";
+      document.getElementById("clear-search").hidden = true;
+      updateViewTabs();
+      if (view === "photos") {
+        if (state.photoOffset) renderPhotos();
+        else {
+          messagesNode.replaceChildren(element("div", "empty", "載入照片中…"));
+          loadPhotos();
+        }
+        scrollNode.scrollTop = 0;
+      } else {
+        if (state.offset) {
+          renderMessages();
+          scrollNode.scrollTop = scrollNode.scrollHeight;
+        } else {
+          messagesNode.replaceChildren(element("div", "empty", "讀取中…"));
+          loadOlder();
+        }
+      }
     }
     function messageCard(row) {
       const card = element("article", "message");
@@ -280,6 +370,88 @@
         messagesNode.append(messageCard(row));
       }
     }
+    function renderPhotos() {
+      messagesNode.replaceChildren();
+      if (!state.photoRows.length) {
+        messagesNode.append(element("div", "empty", "這個群組目前沒有照片。"));
+        return;
+      }
+      let day = "";
+      let grid;
+      for (const [index, row] of state.photoRows.entries()) {
+        const nextDay = dateOf(row.line_timestamp);
+        if (nextDay !== day) {
+          const section = element("section", "photo-section");
+          section.append(element("h3", "photo-date", nextDay));
+          grid = element("div", "photo-grid");
+          section.append(grid);
+          messagesNode.append(section);
+          day = nextDay;
+        }
+        const tile = element("button", "photo-tile");
+        tile.type = "button";
+        tile.setAttribute("aria-label", `${row.sender_name} 的照片，${nextDay} ${timeOf(row.line_timestamp)}`);
+        if (row.has_media) {
+          const image = element("img");
+          image.src = `/api/messages/${row.id}/thumbnail`;
+          image.loading = "lazy";
+          image.alt = "";
+          image.addEventListener("error", () => {
+            image.remove();
+            tile.append(element("span", "", "照片無法讀取"));
+            tile.disabled = true;
+          });
+          tile.append(image, element("span", "photo-label", `${row.sender_name} · ${timeOf(row.line_timestamp)}`));
+          tile.addEventListener("click", () => openPhoto(index));
+        } else {
+          tile.textContent = "照片無法讀取";
+          tile.disabled = true;
+        }
+        grid.append(tile);
+      }
+      if (state.photoHasMore) messagesNode.append(photoMoreButton);
+    }
+    async function loadPhotos() {
+      if (!state.selected || state.mode !== "photos") return;
+      const current = state.requestId;
+      photoMoreButton.disabled = true;
+      try {
+        const rows = await api(`/api/conversations/${encodeURIComponent(state.selected)}/photos?limit=${state.photoPageSize}&offset=${state.photoOffset}`);
+        if (current !== state.requestId) return;
+        state.photoRows.push(...rows);
+        state.photoOffset += rows.length;
+        state.photoHasMore = rows.length === state.photoPageSize;
+        renderPhotos();
+        tell("");
+      } catch (error) {
+        if (current === state.requestId) tell(error.message);
+      } finally {
+        if (current === state.requestId) photoMoreButton.disabled = false;
+      }
+    }
+    function neighborPhoto(direction) {
+      let index = state.photoIndex + direction;
+      while (index >= 0 && index < state.photoRows.length && !state.photoRows[index].has_media) index += direction;
+      return index >= 0 && index < state.photoRows.length ? index : null;
+    }
+    function showPhoto(index) {
+      state.photoIndex = index;
+      const row = state.photoRows[index];
+      const url = `/api/messages/${row.id}/media`;
+      document.getElementById("full-photo").src = url;
+      document.getElementById("photo-original").href = url;
+      document.getElementById("photo-caption").textContent = `${row.sender_name} · ${dateOf(row.line_timestamp)} ${timeOf(row.line_timestamp)}`;
+      document.getElementById("previous-photo").disabled = neighborPhoto(-1) === null;
+      document.getElementById("next-photo").disabled = neighborPhoto(1) === null;
+    }
+    function openPhoto(index) {
+      showPhoto(index);
+      document.getElementById("photo-dialog").showModal();
+    }
+    function stepPhoto(direction) {
+      const next = neighborPhoto(direction);
+      if (next !== null) showPhoto(next);
+    }
     async function loadOlder() {
       if (!state.selected || state.mode !== "chat") return;
       const current = state.requestId;
@@ -342,7 +514,18 @@
       await loadGroups(true);
     }
     olderButton.addEventListener("click", loadOlder);
+    photoMoreButton.addEventListener("click", loadPhotos);
     document.getElementById("group-search").addEventListener("input", renderGroups);
+    document.getElementById("view-chat").addEventListener("click", () => switchView("chat"));
+    document.getElementById("view-photos").addEventListener("click", () => switchView("photos"));
+    document.getElementById("close-photo").addEventListener("click", () => document.getElementById("photo-dialog").close());
+    document.getElementById("previous-photo").addEventListener("click", () => stepPhoto(-1));
+    document.getElementById("next-photo").addEventListener("click", () => stepPhoto(1));
+    document.getElementById("photo-dialog").addEventListener("close", () => { document.getElementById("full-photo").removeAttribute("src"); });
+    document.getElementById("photo-dialog").addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft") stepPhoto(-1);
+      if (event.key === "ArrowRight") stepPhoto(1);
+    });
     document.getElementById("rename-group").addEventListener("click", () => openRename("groups", state.selected));
     document.getElementById("search-form").addEventListener("submit", event => {
       event.preventDefault();

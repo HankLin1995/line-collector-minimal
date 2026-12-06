@@ -3,7 +3,9 @@
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 
-from app.conversation_service import list_conversations, list_messages, media_file, search_messages
+from app.conversation_service import (
+    list_conversations, list_messages, list_photos, media_file, photo_thumbnail, search_messages,
+)
 from app.schemas import ConversationGroup, ConversationMessage
 
 router = APIRouter(prefix="/api", tags=["Conversations"])
@@ -26,6 +28,17 @@ def messages(
     return list_messages(group_id, limit, offset)
 
 
+@router.get("/conversations/{group_id}/photos", response_model=list[ConversationMessage])
+def photos(
+    group_id: str,
+    response: Response,
+    limit: int = Query(default=60, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[ConversationMessage]:
+    response.headers["Cache-Control"] = "no-store"
+    return list_photos(group_id, limit, offset)
+
+
 @router.get("/conversations/{group_id}/search", response_model=list[ConversationMessage])
 def search(group_id: str, response: Response, q: str = Query(min_length=1, max_length=100)) -> list[ConversationMessage]:
     response.headers["Cache-Control"] = "no-store"
@@ -45,3 +58,11 @@ def media(message_id: int) -> FileResponse:
         content_disposition_type="attachment" if message_type == "file" else "inline",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+@router.get("/messages/{message_id}/thumbnail")
+def thumbnail(message_id: int) -> FileResponse:
+    path = photo_thumbnail(message_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return FileResponse(path, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})

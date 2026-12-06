@@ -99,6 +99,8 @@ https://test.civil-manager.com/webhook
 
 群組對話總覽位於 `https://test.civil-manager.com/conversations`。左側依最新訊息排列群組並顯示摘要；右側依時間順序閱讀對話，向上載入更早訊息。照片直接顯示縮圖，影片點選後載入，檔案可下載。可搜尋群組與群組內文字，也能直接在對話頁修改群組或成員名稱。
 
+切換「照片牆」可依日期瀏覽該群組的照片，點開放大並切換前後張。網格使用後端產生的縮圖；原圖只在開啟照片時載入。
+
 目前管理頁與管理 API 不需要金鑰。現有 Cloudflare Tunnel 若未另設存取限制，任何知道公開網址的人都能讀取群組訊息與媒體、修改顯示名稱。可在 `/docs` 查看並操作 API：
 
 | 方法 | 路徑 | 用途 |
@@ -112,7 +114,9 @@ https://test.civil-manager.com/webhook
 | GET | `/api/conversations` | 各群組的訊息數與最新時間 |
 | GET | `/api/conversations/{group_id}/messages?limit=30&offset=0` | 分頁讀取群組訊息，最新在前 |
 | GET | `/api/conversations/{group_id}/search?q=關鍵字` | 搜尋群組內文字訊息，最多回傳最新 50 筆 |
+| GET | `/api/conversations/{group_id}/photos?limit=60&offset=0` | 分頁取得群組照片 |
 | GET | `/api/messages/{message_id}/media` | 讀取單筆照片、影片或檔案 |
+| GET | `/api/messages/{message_id}/thumbnail` | 讀取照片縮圖 |
 
 `PATCH` 的 JSON 格式是 `{"custom_name":"工地 A 群"}`；傳入 `null` 可清除自訂名稱，恢復使用 LINE 名稱。已存的舊訊息 ID 會自動加入清單；必要時可用 `refresh` 補抓名稱。
 
