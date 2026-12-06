@@ -277,6 +277,20 @@ class WebhookTests(unittest.TestCase):
         approved = self.client.get("/api/conversations/group-1/approved-photos").json()
         self.assertEqual([item["id"] for item in approved], ids)
         self.assertTrue(all(item["is_archived"] for item in approved))
+        annotation_url = f"/api/conversations/group-1/approved-photos/{ids[0]}"
+        self.assertEqual(
+            self.client.patch(annotation_url, json={"tags": ["  基礎工程  ", "鋼筋"], "note": "  一樓柱筋完成  "}).json(),
+            {"tags": ["基礎工程", "鋼筋"], "note": "一樓柱筋完成"},
+        )
+        updated = self.client.get("/api/conversations/group-1/approved-photos").json()[0]
+        self.assertEqual(updated["tags"], ["基礎工程", "鋼筋"])
+        self.assertEqual(updated["note"], "一樓柱筋完成")
+        self.assertEqual(self.client.patch(annotation_url, json={"tags": ["重複", "重複"], "note": ""}).status_code, 422)
+        self.assertEqual(self.client.patch(annotation_url, json={"tags": ["過長" * 16], "note": ""}).status_code, 422)
+        self.assertEqual(
+            self.client.patch(f"/api/conversations/group-2/approved-photos/{ids[0]}", json={"tags": [], "note": ""}).status_code,
+            404,
+        )
         self.assertTrue(self.client.get("/api/conversations/group-1/photos").json()[0]["is_archived"])
         self.assertEqual(
             self.client.patch(archive_url, json={"message_ids": ids, "archived": True}).json(),
@@ -286,6 +300,15 @@ class WebhookTests(unittest.TestCase):
             self.client.patch(archive_url, json={"message_ids": [ids[0]], "archived": False}).json(),
             {"changed_count": 1},
         )
+        self.assertEqual(self.client.patch(annotation_url, json={"tags": [], "note": ""}).status_code, 404)
+        self.assertEqual(
+            self.client.patch(archive_url, json={"message_ids": [ids[0]], "archived": True}).json(),
+            {"changed_count": 1},
+        )
+        restored = self.client.get("/api/conversations/group-1/approved-photos").json()[0]
+        self.assertEqual(restored["tags"], ["基礎工程", "鋼筋"])
+        self.assertEqual(restored["note"], "一樓柱筋完成")
+        self.client.patch(archive_url, json={"message_ids": [ids[0]], "archived": False})
         self.assertEqual(
             self.client.patch(archive_url, json={"message_ids": [ids[0], group_two["id"]], "archived": True}).status_code,
             422,
@@ -305,6 +328,7 @@ class WebhookTests(unittest.TestCase):
         schema = schema.replace("    content_sha256 TEXT,\n", "")
         with sqlite3.connect(legacy_path) as connection:
             connection.executescript(schema)
+            connection.execute("DROP TABLE photo_annotations")
             connection.execute("DROP TABLE names")
             connection.execute(
                 "INSERT INTO messages (line_message_id, group_id, user_id, message_type, "
@@ -325,6 +349,9 @@ class WebhookTests(unittest.TestCase):
         with sqlite3.connect(legacy_path) as connection:
             self.assertIsNotNone(connection.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='approved_photos'"
+            ).fetchone())
+            self.assertIsNotNone(connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='photo_annotations'"
             ).fetchone())
 
     def test_names_are_discovered_renamed_and_reset(self):

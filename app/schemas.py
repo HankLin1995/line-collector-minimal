@@ -45,6 +45,8 @@ class ConversationMessage(BaseModel):
     line_timestamp: int
     has_media: bool
     is_archived: bool = False
+    tags: list[str] = Field(default_factory=list)
+    note: str = ""
 
 
 class PhotoArchiveUpdate(BaseModel):
@@ -61,4 +63,22 @@ class PhotoArchiveUpdate(BaseModel):
 
 class PhotoArchiveResult(BaseModel):
     changed_count: int
+
+
+class PhotoAnnotationUpdate(BaseModel):
+    tags: list[str] = Field(default_factory=list, max_length=10)
+    note: str = Field(default="", max_length=500)
+
+    @field_validator("tags")
+    @classmethod
+    def clean_tags(cls, tags: list[str]) -> list[str]:
+        cleaned = [tag.strip() for tag in tags]
+        if any(not tag or len(tag) > 30 for tag in cleaned) or len(set(cleaned)) != len(cleaned):
+            raise ValueError("Tags must be unique, nonempty, and at most 30 characters")
+        return cleaned
+
+    @field_validator("note")
+    @classmethod
+    def clean_note(cls, note: str) -> str:
+        return note.strip()
 

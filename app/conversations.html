@@ -71,7 +71,14 @@
     .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 7px; }
     .photo-tile { position: relative; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #e2e9e3; color: #526457; }
     .photo-tile:hover, .photo-tile.selected { outline: 3px solid #24ad5b; outline-offset: -3px; }
-    .photo-open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; color: inherit; }
+    .photo-open { position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; color: inherit; }
+    .approved-tile { aspect-ratio: auto; overflow: visible; background: #fff; border: 1px solid #dce8df; }
+    .approved-tile .photo-open { height: auto; aspect-ratio: 1; overflow: hidden; border-radius: 6px 6px 0 0; }
+    .photo-details { padding: 9px; font-size: 12px; line-height: 1.5; }
+    .photo-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 5px; }
+    .photo-tag { padding: 2px 6px; border-radius: 5px; background: #e6f4eb; color: #146b3c; }
+    .photo-note { margin: 0 0 6px; color: #526457; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .photo-edit { padding: 4px 7px; font-size: 12px; }
     .photo-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .photo-check { position: absolute; top: 8px; right: 8px; width: 23px; height: 23px; margin: 0; accent-color: #0ca04a; cursor: pointer; box-shadow: 0 1px 5px #0008; }
     .photo-check:disabled { cursor: default; }
@@ -109,6 +116,9 @@
     .lightbox-body { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 1; min-height: 0; }
     .lightbox-body img { display: block; max-width: calc(100% - 95px); max-height: 100%; object-fit: contain; }
     .lightbox-nav:disabled { opacity: .3; cursor: default; }
+    #annotation-form label { display: block; margin: 12px 0 5px; font-size: 13px; font-weight: 700; }
+    #annotation-form textarea { width: 100%; min-height: 110px; resize: vertical; border: 1px solid #d7e3da; border-radius: 8px; padding: 9px; font: inherit; }
+    #annotation-form .hint { margin: 5px 0 0; }
     @media (max-width: 740px) {
       .page { padding: 10px; }
       .layout { grid-template-columns: 1fr; height: auto; min-height: 0; overflow: visible; }
@@ -201,8 +211,23 @@
       </div>
     </div>
   </dialog>
+  <dialog id="annotation-dialog" aria-labelledby="annotation-title">
+    <form id="annotation-form">
+      <h2 id="annotation-title">施工照片標籤與備註</h2>
+      <p>這些內容會保存在照片上，供後續製作報表使用。</p>
+      <label for="photo-tags-input">標籤</label>
+      <input id="photo-tags-input" type="text" placeholder="例如：基礎工程、鋼筋綁紮" aria-label="照片標籤">
+      <p class="hint">用逗號分開，最多 10 個；每個標籤最多 30 字。</p>
+      <label for="photo-note-input">備註</label>
+      <textarea id="photo-note-input" maxlength="500" placeholder="例如：一樓柱筋綁紮完成，待查驗"></textarea>
+      <div class="dialog-actions">
+        <button id="cancel-annotation" class="subtle" type="button">取消</button>
+        <button id="save-annotation" class="primary" type="submit">儲存</button>
+      </div>
+    </form>
+  </dialog>
   <script>
-    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, photoRows: [], photoOffset: 0, photoPageSize: 60, photoHasMore: false, approvedRows: [], approvedOffset: 0, approvedHasMore: false, selectedPhotoIds: new Set(), photoIndex: 0, fileRows: [], fileOffset: 0, filePageSize: 60, fileHasMore: false, requestId: 0, mode: "chat", edit: null, polling: false };
+    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, photoRows: [], photoOffset: 0, photoPageSize: 60, photoHasMore: false, approvedRows: [], approvedOffset: 0, approvedHasMore: false, selectedPhotoIds: new Set(), photoIndex: 0, fileRows: [], fileOffset: 0, filePageSize: 60, fileHasMore: false, requestId: 0, mode: "chat", edit: null, photoEdit: null, polling: false };
     const groupsNode = document.getElementById("groups");
     const messagesNode = document.getElementById("messages");
     const scrollNode = document.getElementById("messages-scroll");
@@ -452,7 +477,7 @@
           messagesNode.append(section);
           day = nextDay;
         }
-        const tile = element("div", `photo-tile${state.selectedPhotoIds.has(row.id) ? " selected" : ""}`);
+        const tile = element("div", `photo-tile${approved ? " approved-tile" : ""}${state.selectedPhotoIds.has(row.id) ? " selected" : ""}`);
         const open = element("button", "photo-open");
         open.type = "button";
         open.setAttribute("aria-label", `開啟 ${row.sender_name} 的照片，${nextDay} ${timeOf(row.line_timestamp)}`);
@@ -491,6 +516,20 @@
         });
         tile.append(open, checkbox);
         if (!approved && row.is_archived) tile.append(element("span", "archived-badge", "已歸檔"));
+        if (approved) {
+          const details = element("div", "photo-details");
+          if (row.tags.length) {
+            const tags = element("div", "photo-tags");
+            for (const tag of row.tags) tags.append(element("span", "photo-tag", tag));
+            details.append(tags);
+          }
+          if (row.note) details.append(element("p", "photo-note", row.note));
+          const edit = element("button", "subtle photo-edit", row.tags.length || row.note ? "編輯標籤與備註" : "新增標籤與備註");
+          edit.type = "button";
+          edit.addEventListener("click", () => openAnnotation(row));
+          details.append(edit);
+          tile.append(details);
+        }
         grid.append(tile);
       }
       if (approved ? state.approvedHasMore : state.photoHasMore) messagesNode.append(approved ? approvedMoreButton : photoMoreButton);
@@ -547,6 +586,43 @@
         tell(error.message);
       } finally {
         updateSelectionBar();
+      }
+    }
+    function openAnnotation(row) {
+      state.photoEdit = { groupId: state.selected, messageId: row.id };
+      document.getElementById("photo-tags-input").value = row.tags.join("、");
+      document.getElementById("photo-note-input").value = row.note;
+      document.getElementById("annotation-dialog").showModal();
+      document.getElementById("photo-tags-input").focus();
+    }
+    async function saveAnnotation(event) {
+      event.preventDefault();
+      if (!state.photoEdit) return;
+      const { groupId, messageId } = state.photoEdit;
+      const tags = document.getElementById("photo-tags-input").value.split(/[,，、]/).map(tag => tag.trim()).filter(Boolean);
+      const note = document.getElementById("photo-note-input").value.trim();
+      if (tags.length > 10 || tags.some(tag => tag.length > 30) || new Set(tags).size !== tags.length) {
+        tell("標籤最多 10 個、每個最多 30 字，且不能重複。");
+        return;
+      }
+      const save = document.getElementById("save-annotation");
+      save.disabled = true;
+      try {
+        const result = await api(`/api/conversations/${encodeURIComponent(groupId)}/approved-photos/${messageId}`, {
+          method: "PATCH", body: JSON.stringify({ tags, note }),
+        });
+        if (groupId === state.selected) {
+          const row = state.approvedRows.find(item => item.id === messageId);
+          if (row) Object.assign(row, result);
+          if (state.mode === "approved") renderPhotos();
+        }
+        document.getElementById("annotation-dialog").close();
+        state.photoEdit = null;
+        tell("標籤與備註已儲存。");
+      } catch (error) {
+        tell(error.message);
+      } finally {
+        save.disabled = false;
       }
     }
     async function loadPhotos() {
@@ -649,7 +725,11 @@
       const known = new Set(previous.map(row => row.id));
       const freshIds = new Set(fresh.map(row => row.id));
       const added = fresh.filter(row => !known.has(row.id)).length;
-      const changed = view === "photos" && fresh.some(row => previous.find(old => old.id === row.id)?.is_archived !== row.is_archived);
+      const changed = (view === "photos" && fresh.some(row => previous.find(old => old.id === row.id)?.is_archived !== row.is_archived)) ||
+        (view === "approved" && fresh.some(row => {
+          const old = previous.find(item => item.id === row.id);
+          return old && (old.note !== row.note || JSON.stringify(old.tags) !== JSON.stringify(row.tags));
+        }));
       const removed = view === "approved" && previous.slice(0, limit).some(row => !freshIds.has(row.id));
       if (!added && !changed && !removed && !force) return;
       const beforeTop = scrollNode.scrollTop;
@@ -669,7 +749,7 @@
       else scrollNode.scrollTop = nearEnd ? scrollNode.scrollHeight : beforeTop;
     }
     async function pollUpdates(force = false) {
-      if (state.polling || document.hidden || document.getElementById("photo-dialog").open || document.getElementById("rename-dialog").open) return;
+      if (state.polling || document.hidden || document.getElementById("photo-dialog").open || document.getElementById("rename-dialog").open || document.getElementById("annotation-dialog").open) return;
       state.polling = true;
       const indicator = document.getElementById("sync-status");
       try {
@@ -796,6 +876,8 @@
     document.getElementById("view-chat").addEventListener("click", () => switchView("chat"));
     document.getElementById("view-photos").addEventListener("click", () => switchView("photos"));
     document.getElementById("view-approved").addEventListener("click", () => switchView("approved"));
+    document.getElementById("annotation-form").addEventListener("submit", saveAnnotation);
+    document.getElementById("cancel-annotation").addEventListener("click", () => document.getElementById("annotation-dialog").close());
     document.getElementById("view-files").addEventListener("click", () => switchView("files"));
     document.getElementById("close-photo").addEventListener("click", () => document.getElementById("photo-dialog").close());
     document.getElementById("previous-photo").addEventListener("click", () => stepPhoto(-1));

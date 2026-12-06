@@ -103,6 +103,8 @@ https://test.civil-manager.com/webhook
 
 在照片牆勾選照片後，可批次歸檔至「可用施工照片」。該檢視只顯示已歸檔的照片，也能勾選後批次移出。每次最多處理 100 張；歸檔只在 SQLite 記錄照片訊息 ID，不複製照片檔案。原檔無法讀取的照片不能加入歸檔。
 
+已歸檔照片可逐張設定標籤（最多 10 個，每個最多 30 字）與備註（最多 500 字）。標籤和備註保存在照片訊息上，移出可用區後再次歸檔仍會保留，供後續製作施工照片報表使用。
+
 切換「檔案牆」可依日期查看該群組的檔名、大小與傳送者，點檔名即可下載。影片仍只在對話檢視中顯示。
 
 頁面開啟時每 30 秒自動檢查新訊息，更新群組清單及目前的對話、照片牆或檔案牆；切回分頁時也會檢查。可按「重新整理」立即檢查。這是定期更新，並非 LINE 訊息抵達瞬間的推送。
@@ -123,6 +125,7 @@ https://test.civil-manager.com/webhook
 | GET | `/api/conversations/{group_id}/photos?limit=60&offset=0` | 分頁取得群組照片 |
 | GET | `/api/conversations/{group_id}/approved-photos?limit=60&offset=0` | 分頁取得可用施工照片 |
 | PATCH | `/api/conversations/{group_id}/photo-archive` | 批次歸檔或移出照片 |
+| PATCH | `/api/conversations/{group_id}/approved-photos/{message_id}` | 更新已歸檔照片的標籤與備註 |
 | GET | `/api/conversations/{group_id}/files?limit=60&offset=0` | 分頁取得群組檔案 |
 | GET | `/api/messages/{message_id}/media` | 讀取單筆照片、影片或檔案 |
 | GET | `/api/messages/{message_id}/thumbnail` | 讀取照片縮圖 |
@@ -130,6 +133,8 @@ https://test.civil-manager.com/webhook
 `PATCH` 的 JSON 格式是 `{"custom_name":"工地 A 群"}`；傳入 `null` 可清除自訂名稱，恢復使用 LINE 名稱。已存的舊訊息 ID 會自動加入清單；必要時可用 `refresh` 補抓名稱。
 
 照片歸檔的 `PATCH` 格式是 `{"message_ids":[1,2],"archived":true}`；移出時將 `archived` 設為 `false`。照片 ID 必須屬於網址中的群組。
+
+照片標籤與備註的 `PATCH` 格式是 `{"tags":["基礎工程","鋼筋"],"note":"一樓柱筋完成"}`。`GET /approved-photos` 也會回傳每張照片的 `tags` 與 `note`。
 
 測試：
 

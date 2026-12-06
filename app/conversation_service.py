@@ -1,6 +1,7 @@
 """Read-only conversation queries; the frontend never opens SQLite."""
 
 import hashlib
+import json
 import logging
 from pathlib import Path
 from uuid import uuid4
@@ -9,7 +10,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.config import settings
 from app.database import get_connection
-from app.schemas import ConversationGroup, ConversationMessage
+from app.schemas import ConversationGroup, ConversationMessage, PhotoAnnotationUpdate
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,8 @@ def _message_rows(rows) -> list[ConversationMessage]:
             line_timestamp=row["line_timestamp"],
             has_media=_stored_media(row["file_path"]) is not None,
             is_archived=bool(row["is_archived"]) if "is_archived" in row.keys() else False,
+            tags=json.loads(row["tags_json"]) if "tags_json" in row.keys() and row["tags_json"] else [],
+            note=row["note"] if "note" in row.keys() and row["note"] else "",
         )
         for row in rows
     ]
@@ -113,9 +116,12 @@ def list_approved_photos(group_id: str, limit: int, offset: int) -> list[Convers
             """SELECT m.id, m.user_id, m.message_type, m.text_content,
                       m.file_name, m.file_size, m.file_path, m.line_timestamp,
                       1 AS is_archived,
+                      COALESCE(p.tags_json, '[]') AS tags_json,
+                      COALESCE(p.note, '') AS note,
                       COALESCE(n.custom_name, n.line_name, m.user_id, '未知使用者') AS sender_name
                FROM approved_photos AS a
                JOIN messages AS m ON m.id = a.message_id
+               LEFT JOIN photo_annotations AS p ON p.message_id = m.id
                LEFT JOIN names AS n ON n.kind = 'user' AND n.line_id = m.user_id
                WHERE m.group_id = ? AND m.message_type = 'image'
                ORDER BY m.line_timestamp DESC, m.id DESC
@@ -150,6 +156,28 @@ def update_photo_archive(group_id: str, message_ids: list[int], archived: bool) 
             changed += cursor.rowcount
     logger.info("%s %s construction photos in group %s", "Archived" if archived else "Removed", changed, group_id)
     return changed
+
+
+def update_photo_annotation(group_id: str, message_id: int, body: PhotoAnnotationUpdate) -> None:
+    with get_connection() as connection:
+        approved = connection.execute(
+            """SELECT 1 FROM approved_photos AS a
+               JOIN messages AS m ON m.id = a.message_id
+               WHERE m.id = ? AND m.group_id = ? AND m.message_type = 'image'""",
+            (message_id, group_id),
+        ).fetchone()
+        if approved is None:
+            raise ValueError("Photo is not archived in this group")
+        connection.execute(
+            """INSERT INTO photo_annotations (message_id, tags_json, note)
+               VALUES (?, ?, ?)
+               ON CONFLICT(message_id) DO UPDATE SET
+                 tags_json = excluded.tags_json,
+                 note = excluded.note,
+                 updated_at = CURRENT_TIMESTAMP""",
+            (message_id, json.dumps(body.tags, ensure_ascii=False), body.note),
+        )
+    logger.info("Updated annotation for construction photo %s in group %s", message_id, group_id)
 
 
 def list_files(group_id: str, limit: int, offset: int) -> list[ConversationMessage]:

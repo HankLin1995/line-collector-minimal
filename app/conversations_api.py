@@ -5,9 +5,11 @@ from fastapi.responses import FileResponse
 
 from app.conversation_service import (
     list_approved_photos, list_conversations, list_files, list_messages, list_photos,
-    media_file, photo_thumbnail, search_messages, update_photo_archive,
+    media_file, photo_thumbnail, search_messages, update_photo_annotation, update_photo_archive,
 )
-from app.schemas import ConversationGroup, ConversationMessage, PhotoArchiveResult, PhotoArchiveUpdate
+from app.schemas import (
+    ConversationGroup, ConversationMessage, PhotoAnnotationUpdate, PhotoArchiveResult, PhotoArchiveUpdate,
+)
 
 router = APIRouter(prefix="/api", tags=["Conversations"])
 
@@ -58,6 +60,15 @@ def photo_archive(group_id: str, body: PhotoArchiveUpdate) -> PhotoArchiveResult
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return PhotoArchiveResult(changed_count=changed)
+
+
+@router.patch("/conversations/{group_id}/approved-photos/{message_id}", response_model=PhotoAnnotationUpdate)
+def photo_annotation(group_id: str, message_id: int, body: PhotoAnnotationUpdate) -> PhotoAnnotationUpdate:
+    try:
+        update_photo_annotation(group_id, message_id, body)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return body
 
 
 @router.get("/conversations/{group_id}/files", response_model=list[ConversationMessage])
