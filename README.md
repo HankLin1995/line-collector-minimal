@@ -159,6 +159,29 @@ hermes skills install https://raw.githubusercontent.com/HankLin1995/line-collect
 
 在 Hermes 的執行環境另外設定與本專案 `.env` 相同的 `HERMES_AGENT_TOKEN`。不要將 token 寫入 skill 或 Git。skill 說明如何取待分析照片、讀取原圖、回寫 AI 標籤、重試失敗及查詢報表；它本身不會建立定時任務。
 
+### Hermes 與 API 同機使用 Docker
+
+同一份 Compose 的服務預設共用網路，Hermes 容器應設定 `LINE_PHOTO_API_BASE_URL=http://api:8000`，以服務名稱 `api` 連到容器內的 8000 埠。`localhost:8000` 在 Hermes 容器內指向 Hermes 自己；不需要繞經 Cloudflare 公開網址。
+
+若 Hermes 使用另一份 Compose，讓 Hermes 服務加入本專案現有的 `line-collector-minimal_default` 網路：
+
+```yaml
+services:
+  hermes:
+    environment:
+      LINE_PHOTO_API_BASE_URL: http://api:8000
+      HERMES_AGENT_TOKEN: ${HERMES_AGENT_TOKEN}
+    networks:
+      - collector
+
+networks:
+  collector:
+    external: true
+    name: line-collector-minimal_default
+```
+
+本專案的 API 服務需先啟動，讓該網路存在。請在 Hermes 自己的環境中設定 token，不要把收集服務的整份 `.env` 掛給 Hermes。Agent 寫入 API 仍要求 `X-Hermes-Token`；內網連線只改變容器間的傳輸路徑，既有 Cloudflare Tunnel 對外提供的頁面與 API 路由仍存在。
+
 測試：
 
 ```powershell
