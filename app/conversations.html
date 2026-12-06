@@ -38,6 +38,7 @@
     .title-row { display: flex; align-items: center; gap: 12px; }
     .title-row h2 { min-width: 0; overflow-wrap: anywhere; }
     .meta { margin-top: 3px; color: #758178; font-size: 12px; }
+    .sync-status { margin-top: 5px; color: #758178; font-size: 12px; }
     .view-tabs { display: flex; gap: 6px; margin-top: 14px; }
     .view-tab { border: 0; border-radius: 8px; padding: 8px 14px; background: transparent; color: #65766a; }
     .view-tab.active { background: #e4f6e9; color: #087b38; font-weight: 700; }
@@ -138,9 +139,11 @@
           <div class="title-row">
             <h2 id="conversation-title">請選擇群組</h2>
             <span class="spacer"></span>
+            <button id="refresh-current" class="subtle" type="button" hidden>重新整理</button>
             <button id="rename-group" class="subtle" type="button" hidden>群組改名</button>
           </div>
           <div id="conversation-meta" class="meta"></div>
+          <div id="sync-status" class="sync-status">每 10 秒自動更新</div>
           <div id="view-tabs" class="view-tabs" role="tablist" aria-label="檢視方式" hidden>
             <button id="view-chat" class="view-tab active" role="tab" aria-selected="true" type="button">對話</button>
             <button id="view-photos" class="view-tab" role="tab" aria-selected="false" type="button">照片牆</button>
@@ -186,7 +189,7 @@
     </div>
   </dialog>
   <script>
-    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, photoRows: [], photoOffset: 0, photoPageSize: 60, photoHasMore: false, photoIndex: 0, fileRows: [], fileOffset: 0, filePageSize: 60, fileHasMore: false, requestId: 0, mode: "chat", edit: null };
+    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, photoRows: [], photoOffset: 0, photoPageSize: 60, photoHasMore: false, photoIndex: 0, fileRows: [], fileOffset: 0, filePageSize: 60, fileHasMore: false, requestId: 0, mode: "chat", edit: null, polling: false };
     const groupsNode = document.getElementById("groups");
     const messagesNode = document.getElementById("messages");
     const scrollNode = document.getElementById("messages-scroll");
@@ -276,6 +279,7 @@
       document.getElementById("conversation-title").textContent = group.display_name;
       document.getElementById("conversation-meta").textContent = `共 ${group.message_count} 則訊息`;
       document.getElementById("rename-group").hidden = false;
+      document.getElementById("refresh-current").hidden = false;
       document.getElementById("view-tabs").hidden = false;
       document.getElementById("search-form").hidden = view !== "chat";
       document.getElementById("message-search").value = "";
@@ -513,6 +517,71 @@
         if (current === state.requestId) fileMoreButton.disabled = false;
       }
     }
+    async function refreshVisible(groupId, current, force) {
+      if (current !== state.requestId || groupId !== state.selected) return;
+      const view = state.mode;
+      if (view === "search") {
+        const query = document.getElementById("message-search").value.trim();
+        if (query) {
+          const beforeTop = scrollNode.scrollTop;
+          await searchMessages(query);
+          if (state.mode === "search") scrollNode.scrollTop = beforeTop;
+        }
+        return;
+      }
+      const wall = view === "photos" || view === "files";
+      const key = view === "photos" ? "photoRows" : view === "files" ? "fileRows" : "rows";
+      const offsetKey = view === "photos" ? "photoOffset" : view === "files" ? "fileOffset" : "offset";
+      const path = view === "chat" ? "messages" : view;
+      const minimum = view === "chat" ? state.pageSize : view === "photos" ? state.photoPageSize : state.filePageSize;
+      const limit = Math.min(100, Math.max(state[offsetKey], minimum));
+      const fresh = await api(`/api/conversations/${encodeURIComponent(groupId)}/${path}?limit=${limit}&offset=0`);
+      if (current !== state.requestId || groupId !== state.selected || view !== state.mode) return;
+      const previous = state[key];
+      const known = new Set(previous.map(row => row.id));
+      const freshIds = new Set(fresh.map(row => row.id));
+      const added = fresh.filter(row => !known.has(row.id)).length;
+      if (!added && !force) return;
+      const beforeTop = scrollNode.scrollTop;
+      const beforeHeight = scrollNode.scrollHeight;
+      const nearEnd = beforeHeight - scrollNode.clientHeight - beforeTop < 100;
+      state[key] = [...fresh, ...previous.filter(row => !freshIds.has(row.id))]
+        .sort((a, b) => b.line_timestamp - a.line_timestamp || b.id - a.id);
+      state[offsetKey] += added;
+      if (view === "photos") renderPhotos();
+      else if (view === "files") renderFiles();
+      else renderMessages();
+      if (wall) scrollNode.scrollTop = beforeTop < 40 ? 0 : beforeTop + scrollNode.scrollHeight - beforeHeight;
+      else scrollNode.scrollTop = nearEnd ? scrollNode.scrollHeight : beforeTop;
+    }
+    async function pollUpdates(force = false) {
+      if (state.polling || document.hidden || document.getElementById("photo-dialog").open || document.getElementById("rename-dialog").open) return;
+      state.polling = true;
+      const indicator = document.getElementById("sync-status");
+      try {
+        const previous = state.groups;
+        const latest = await api("/api/conversations");
+        state.groups = latest;
+        renderGroups();
+        const selected = state.selected;
+        const group = latest.find(item => item.id === selected);
+        const oldGroup = previous.find(item => item.id === selected);
+        if (group) {
+          document.getElementById("conversation-title").textContent = group.display_name;
+          document.getElementById("conversation-meta").textContent = `共 ${group.message_count} 則訊息`;
+          if (force || !oldGroup || group.message_count !== oldGroup.message_count || group.last_timestamp !== oldGroup.last_timestamp) {
+            await refreshVisible(selected, state.requestId, force);
+          }
+        } else if (latest.length && !selected) {
+          await selectGroup(latest[0].id);
+        }
+        indicator.textContent = `已更新 ${timeOf(Date.now())} · 每 10 秒自動更新`;
+      } catch (error) {
+        indicator.textContent = "更新失敗，稍後重試";
+      } finally {
+        state.polling = false;
+      }
+    }
     function neighborPhoto(direction) {
       let index = state.photoIndex + direction;
       while (index >= 0 && index < state.photoRows.length && !state.photoRows[index].has_media) index += direction;
@@ -601,6 +670,7 @@
     photoMoreButton.addEventListener("click", loadPhotos);
     fileMoreButton.addEventListener("click", loadFiles);
     document.getElementById("group-search").addEventListener("input", renderGroups);
+    document.getElementById("refresh-current").addEventListener("click", () => pollUpdates(true));
     document.getElementById("view-chat").addEventListener("click", () => switchView("chat"));
     document.getElementById("view-photos").addEventListener("click", () => switchView("photos"));
     document.getElementById("view-files").addEventListener("click", () => switchView("files"));
@@ -638,6 +708,8 @@
     document.getElementById("cancel-name").addEventListener("click", () => document.getElementById("rename-dialog").close());
     document.getElementById("rename-dialog").addEventListener("close", () => { state.edit = null; });
     loadGroups().catch(error => tell(error.message));
+    setInterval(pollUpdates, 10000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) pollUpdates(); });
   </script>
 </body>
 </html>
