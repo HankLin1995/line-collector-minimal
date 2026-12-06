@@ -44,4 +44,21 @@ class ConversationMessage(BaseModel):
     file_size: int | None
     line_timestamp: int
     has_media: bool
+    is_archived: bool = False
+
+
+class PhotoArchiveUpdate(BaseModel):
+    message_ids: list[int] = Field(min_length=1, max_length=100)
+    archived: bool
+
+    @field_validator("message_ids")
+    @classmethod
+    def validate_ids(cls, ids: list[int]) -> list[int]:
+        if any(message_id <= 0 for message_id in ids) or len(ids) != len(set(ids)):
+            raise ValueError("message_ids must contain unique positive integers")
+        return ids
+
+
+class PhotoArchiveResult(BaseModel):
+    changed_count: int
 

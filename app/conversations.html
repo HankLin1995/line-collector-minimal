@@ -70,11 +70,18 @@
     .photo-date { margin: 10px 0 12px; color: #526457; font-size: 15px; font-weight: 700; }
     .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 7px; }
     .photo-tile { position: relative; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #e2e9e3; color: #526457; }
-    .photo-tile:hover { outline: 3px solid #8bd6a4; outline-offset: -3px; }
+    .photo-tile:hover, .photo-tile.selected { outline: 3px solid #24ad5b; outline-offset: -3px; }
+    .photo-open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; color: inherit; }
     .photo-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .photo-check { position: absolute; top: 8px; right: 8px; width: 23px; height: 23px; margin: 0; accent-color: #0ca04a; cursor: pointer; box-shadow: 0 1px 5px #0008; }
+    .photo-check:disabled { cursor: default; }
+    .archived-badge { position: absolute; top: 8px; left: 8px; padding: 4px 7px; border-radius: 6px; background: #0b7f44de; color: #fff; font-size: 11px; }
     .photo-label { position: absolute; inset: auto 0 0; padding: 20px 9px 7px; background: linear-gradient(transparent, #13251bcc); color: #fff; font-size: 12px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0; }
-    .photo-tile:hover .photo-label, .photo-tile:focus-visible .photo-label { opacity: 1; }
+    .photo-tile:hover .photo-label, .photo-tile:focus-within .photo-label { opacity: 1; }
     .photo-more { display: block; margin: 16px auto 0; }
+    .selection-bar { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; color: #607265; font-size: 13px; }
+    .selection-bar[hidden] { display: none; }
+    .selection-bar .primary:disabled { opacity: .45; cursor: default; }
     .file-section { margin-bottom: 28px; }
     .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 10px; }
     .file-card { display: flex; align-items: flex-start; gap: 11px; min-width: 0; padding: 14px; border: 1px solid #dde8df; border-radius: 12px; background: #fff; box-shadow: 0 2px 8px #163b2108; }
@@ -147,7 +154,13 @@
           <div id="view-tabs" class="view-tabs" role="tablist" aria-label="檢視方式" hidden>
             <button id="view-chat" class="view-tab active" role="tab" aria-selected="true" type="button">對話</button>
             <button id="view-photos" class="view-tab" role="tab" aria-selected="false" type="button">照片牆</button>
+            <button id="view-approved" class="view-tab" role="tab" aria-selected="false" type="button">可用施工照片</button>
             <button id="view-files" class="view-tab" role="tab" aria-selected="false" type="button">檔案牆</button>
+          </div>
+          <div id="selection-bar" class="selection-bar" hidden>
+            <span id="selected-count">已選 0 張</span>
+            <button id="archive-selected" class="primary" type="button" disabled>歸檔至可用施工照片</button>
+            <button id="clear-selection" class="subtle" type="button" disabled>清除勾選</button>
           </div>
           <form id="search-form" class="search-row" hidden>
             <input id="message-search" type="search" placeholder="搜尋這個群組的文字訊息" aria-label="搜尋對話" maxlength="100">
@@ -189,7 +202,7 @@
     </div>
   </dialog>
   <script>
-    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, photoRows: [], photoOffset: 0, photoPageSize: 60, photoHasMore: false, photoIndex: 0, fileRows: [], fileOffset: 0, filePageSize: 60, fileHasMore: false, requestId: 0, mode: "chat", edit: null, polling: false };
+    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, photoRows: [], photoOffset: 0, photoPageSize: 60, photoHasMore: false, approvedRows: [], approvedOffset: 0, approvedHasMore: false, selectedPhotoIds: new Set(), photoIndex: 0, fileRows: [], fileOffset: 0, filePageSize: 60, fileHasMore: false, requestId: 0, mode: "chat", edit: null, polling: false };
     const groupsNode = document.getElementById("groups");
     const messagesNode = document.getElementById("messages");
     const scrollNode = document.getElementById("messages-scroll");
@@ -201,6 +214,10 @@
     photoMoreButton.className = "subtle photo-more";
     photoMoreButton.type = "button";
     photoMoreButton.textContent = "載入更多照片";
+    const approvedMoreButton = document.createElement("button");
+    approvedMoreButton.className = "subtle photo-more";
+    approvedMoreButton.type = "button";
+    approvedMoreButton.textContent = "載入更多可用照片";
     const fileMoreButton = document.createElement("button");
     fileMoreButton.className = "subtle photo-more";
     fileMoreButton.type = "button";
@@ -262,13 +279,17 @@
       }
     }
     async function selectGroup(groupId) {
-      const view = ["photos", "files"].includes(state.mode) ? state.mode : "chat";
+      const view = ["photos", "approved", "files"].includes(state.mode) ? state.mode : "chat";
       state.selected = groupId;
       state.rows = [];
       state.offset = 0;
       state.photoRows = [];
       state.photoOffset = 0;
       state.photoHasMore = false;
+      state.approvedRows = [];
+      state.approvedOffset = 0;
+      state.approvedHasMore = false;
+      state.selectedPhotoIds.clear();
       state.fileRows = [];
       state.fileOffset = 0;
       state.fileHasMore = false;
@@ -282,17 +303,19 @@
       document.getElementById("refresh-current").hidden = false;
       document.getElementById("view-tabs").hidden = false;
       document.getElementById("search-form").hidden = view !== "chat";
+      updateSelectionBar();
       document.getElementById("message-search").value = "";
       document.getElementById("clear-search").hidden = true;
       updateViewTabs();
       messagesNode.replaceChildren(element("div", "empty", "讀取中…"));
       renderGroups();
       if (view === "photos") await loadPhotos();
+      else if (view === "approved") await loadApprovedPhotos();
       else if (view === "files") await loadFiles();
       else await loadOlder();
     }
     function updateViewTabs() {
-      for (const view of ["chat", "photos", "files"]) {
+      for (const view of ["chat", "photos", "approved", "files"]) {
         const active = view === "chat" ? ["chat", "search"].includes(state.mode) : state.mode === view;
         const button = document.getElementById(`view-${view}`);
         button.classList.toggle("active", active);
@@ -303,8 +326,10 @@
       if (!state.selected || state.mode === view) return;
       state.requestId++;
       state.mode = view;
+      state.selectedPhotoIds.clear();
       tell("");
       document.getElementById("search-form").hidden = view !== "chat";
+      updateSelectionBar();
       document.getElementById("message-search").value = "";
       document.getElementById("clear-search").hidden = true;
       updateViewTabs();
@@ -313,6 +338,13 @@
         else {
           messagesNode.replaceChildren(element("div", "empty", "載入照片中…"));
           loadPhotos();
+        }
+        scrollNode.scrollTop = 0;
+      } else if (view === "approved") {
+        if (state.approvedOffset) renderPhotos();
+        else {
+          messagesNode.replaceChildren(element("div", "empty", "載入可用施工照片中…"));
+          loadApprovedPhotos();
         }
         scrollNode.scrollTop = 0;
       } else if (view === "files") {
@@ -402,13 +434,15 @@
     }
     function renderPhotos() {
       messagesNode.replaceChildren();
-      if (!state.photoRows.length) {
-        messagesNode.append(element("div", "empty", "這個群組目前沒有照片。"));
+      const approved = state.mode === "approved";
+      const rows = approved ? state.approvedRows : state.photoRows;
+      if (!rows.length) {
+        messagesNode.append(element("div", "empty", approved ? "尚未歸檔可用施工照片。請到照片牆勾選照片。" : "這個群組目前沒有照片。"));
         return;
       }
       let day = "";
       let grid;
-      for (const [index, row] of state.photoRows.entries()) {
+      for (const [index, row] of rows.entries()) {
         const nextDay = dateOf(row.line_timestamp);
         if (nextDay !== day) {
           const section = element("section", "photo-section");
@@ -418,9 +452,10 @@
           messagesNode.append(section);
           day = nextDay;
         }
-        const tile = element("button", "photo-tile");
-        tile.type = "button";
-        tile.setAttribute("aria-label", `${row.sender_name} 的照片，${nextDay} ${timeOf(row.line_timestamp)}`);
+        const tile = element("div", `photo-tile${state.selectedPhotoIds.has(row.id) ? " selected" : ""}`);
+        const open = element("button", "photo-open");
+        open.type = "button";
+        open.setAttribute("aria-label", `開啟 ${row.sender_name} 的照片，${nextDay} ${timeOf(row.line_timestamp)}`);
         if (row.has_media) {
           const image = element("img");
           image.src = `/api/messages/${row.id}/thumbnail`;
@@ -428,18 +463,91 @@
           image.alt = "";
           image.addEventListener("error", () => {
             image.remove();
-            tile.append(element("span", "", "照片無法讀取"));
-            tile.disabled = true;
+            open.append(element("span", "", "照片無法讀取"));
+            open.disabled = true;
+            if (!approved) checkbox.disabled = true;
           });
-          tile.append(image, element("span", "photo-label", `${row.sender_name} · ${timeOf(row.line_timestamp)}`));
-          tile.addEventListener("click", () => openPhoto(index));
+          open.append(image, element("span", "photo-label", `${row.sender_name} · ${timeOf(row.line_timestamp)}`));
+          open.addEventListener("click", () => openPhoto(index));
         } else {
-          tile.textContent = "照片無法讀取";
-          tile.disabled = true;
+          open.textContent = "照片無法讀取";
+          open.disabled = true;
         }
+        const checkbox = element("input", "photo-check");
+        checkbox.type = "checkbox";
+        checkbox.checked = state.selectedPhotoIds.has(row.id);
+        checkbox.disabled = !approved && (!row.has_media || row.is_archived);
+        checkbox.setAttribute("aria-label", `${approved ? "選取移出" : "選取歸檔"} ${row.sender_name} 的照片，${nextDay} ${timeOf(row.line_timestamp)}`);
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked && state.selectedPhotoIds.size >= 100) {
+            checkbox.checked = false;
+            tell("每次最多勾選 100 張照片。");
+            return;
+          }
+          if (checkbox.checked) state.selectedPhotoIds.add(row.id);
+          else state.selectedPhotoIds.delete(row.id);
+          tile.classList.toggle("selected", checkbox.checked);
+          updateSelectionBar();
+        });
+        tile.append(open, checkbox);
+        if (!approved && row.is_archived) tile.append(element("span", "archived-badge", "已歸檔"));
         grid.append(tile);
       }
-      if (state.photoHasMore) messagesNode.append(photoMoreButton);
+      if (approved ? state.approvedHasMore : state.photoHasMore) messagesNode.append(approved ? approvedMoreButton : photoMoreButton);
+    }
+    function updateSelectionBar() {
+      const visible = ["photos", "approved"].includes(state.mode) && Boolean(state.selected);
+      document.getElementById("selection-bar").hidden = !visible;
+      document.getElementById("selected-count").textContent = `已選 ${state.selectedPhotoIds.size} 張`;
+      const action = document.getElementById("archive-selected");
+      action.textContent = state.mode === "approved" ? "移出可用施工照片" : "歸檔至可用施工照片";
+      action.disabled = !state.selectedPhotoIds.size;
+      document.getElementById("clear-selection").disabled = !state.selectedPhotoIds.size;
+    }
+    async function loadApprovedPhotos() {
+      if (!state.selected || state.mode !== "approved") return;
+      const current = state.requestId;
+      approvedMoreButton.disabled = true;
+      try {
+        const rows = await api(`/api/conversations/${encodeURIComponent(state.selected)}/approved-photos?limit=${state.photoPageSize}&offset=${state.approvedOffset}`);
+        if (current !== state.requestId) return;
+        state.approvedRows.push(...rows);
+        state.approvedOffset += rows.length;
+        state.approvedHasMore = rows.length === state.photoPageSize;
+        renderPhotos();
+        tell("");
+      } catch (error) {
+        if (current === state.requestId) tell(error.message);
+      } finally {
+        if (current === state.requestId) approvedMoreButton.disabled = false;
+      }
+    }
+    async function archiveSelected() {
+      if (!state.selectedPhotoIds.size || !state.selected) return;
+      const groupId = state.selected;
+      const approved = state.mode === "approved";
+      const ids = [...state.selectedPhotoIds];
+      const action = document.getElementById("archive-selected");
+      action.disabled = true;
+      try {
+        await api(`/api/conversations/${encodeURIComponent(groupId)}/photo-archive`, {
+          method: "PATCH", body: JSON.stringify({ message_ids: ids, archived: !approved }),
+        });
+        if (groupId !== state.selected) return;
+        state.selectedPhotoIds.clear();
+        state.approvedRows = [];
+        state.approvedOffset = 0;
+        state.approvedHasMore = false;
+        for (const row of state.photoRows) if (ids.includes(row.id)) row.is_archived = !approved;
+        updateSelectionBar();
+        if (state.mode === "approved") await loadApprovedPhotos();
+        else if (state.mode === "photos") renderPhotos();
+        tell(approved ? `已將 ${ids.length} 張照片移出可用施工照片。` : `已歸檔 ${ids.length} 張照片。`);
+      } catch (error) {
+        tell(error.message);
+      } finally {
+        updateSelectionBar();
+      }
     }
     async function loadPhotos() {
       if (!state.selected || state.mode !== "photos") return;
@@ -529,11 +637,11 @@
         }
         return;
       }
-      const wall = view === "photos" || view === "files";
-      const key = view === "photos" ? "photoRows" : view === "files" ? "fileRows" : "rows";
-      const offsetKey = view === "photos" ? "photoOffset" : view === "files" ? "fileOffset" : "offset";
-      const path = view === "chat" ? "messages" : view;
-      const minimum = view === "chat" ? state.pageSize : view === "photos" ? state.photoPageSize : state.filePageSize;
+      const wall = ["photos", "approved", "files"].includes(view);
+      const key = view === "photos" ? "photoRows" : view === "approved" ? "approvedRows" : view === "files" ? "fileRows" : "rows";
+      const offsetKey = view === "photos" ? "photoOffset" : view === "approved" ? "approvedOffset" : view === "files" ? "fileOffset" : "offset";
+      const path = view === "chat" ? "messages" : view === "approved" ? "approved-photos" : view;
+      const minimum = view === "chat" ? state.pageSize : view === "files" ? state.filePageSize : state.photoPageSize;
       const limit = Math.min(100, Math.max(state[offsetKey], minimum));
       const fresh = await api(`/api/conversations/${encodeURIComponent(groupId)}/${path}?limit=${limit}&offset=0`);
       if (current !== state.requestId || groupId !== state.selected || view !== state.mode) return;
@@ -541,14 +649,20 @@
       const known = new Set(previous.map(row => row.id));
       const freshIds = new Set(fresh.map(row => row.id));
       const added = fresh.filter(row => !known.has(row.id)).length;
-      if (!added && !force) return;
+      const changed = view === "photos" && fresh.some(row => previous.find(old => old.id === row.id)?.is_archived !== row.is_archived);
+      const removed = view === "approved" && previous.slice(0, limit).some(row => !freshIds.has(row.id));
+      if (!added && !changed && !removed && !force) return;
       const beforeTop = scrollNode.scrollTop;
       const beforeHeight = scrollNode.scrollHeight;
       const nearEnd = beforeHeight - scrollNode.clientHeight - beforeTop < 100;
-      state[key] = [...fresh, ...previous.filter(row => !freshIds.has(row.id))]
+      state[key] = [...fresh, ...previous.filter((row, index) => !freshIds.has(row.id) && (view !== "approved" || index >= limit))]
         .sort((a, b) => b.line_timestamp - a.line_timestamp || b.id - a.id);
-      state[offsetKey] += added;
-      if (view === "photos") renderPhotos();
+      state[offsetKey] = view === "approved" ? state[key].length : state[offsetKey] + added;
+      if (view === "photos" || view === "approved") {
+        state.selectedPhotoIds = new Set([...state.selectedPhotoIds].filter(id => state[key].some(row => row.id === id)));
+        updateSelectionBar();
+        renderPhotos();
+      }
       else if (view === "files") renderFiles();
       else renderMessages();
       if (wall) scrollNode.scrollTop = beforeTop < 40 ? 0 : beforeTop + scrollNode.scrollHeight - beforeHeight;
@@ -569,7 +683,7 @@
         if (group) {
           document.getElementById("conversation-title").textContent = group.display_name;
           document.getElementById("conversation-meta").textContent = `共 ${group.message_count} 則訊息`;
-          if (force || !oldGroup || group.message_count !== oldGroup.message_count || group.last_timestamp !== oldGroup.last_timestamp) {
+          if (force || ["photos", "approved"].includes(state.mode) || !oldGroup || group.message_count !== oldGroup.message_count || group.last_timestamp !== oldGroup.last_timestamp) {
             await refreshVisible(selected, state.requestId, force);
           }
         } else if (latest.length && !selected) {
@@ -583,13 +697,14 @@
       }
     }
     function neighborPhoto(direction) {
+      const rows = state.mode === "approved" ? state.approvedRows : state.photoRows;
       let index = state.photoIndex + direction;
-      while (index >= 0 && index < state.photoRows.length && !state.photoRows[index].has_media) index += direction;
-      return index >= 0 && index < state.photoRows.length ? index : null;
+      while (index >= 0 && index < rows.length && !rows[index].has_media) index += direction;
+      return index >= 0 && index < rows.length ? index : null;
     }
     function showPhoto(index) {
       state.photoIndex = index;
-      const row = state.photoRows[index];
+      const row = (state.mode === "approved" ? state.approvedRows : state.photoRows)[index];
       const url = `/api/messages/${row.id}/media`;
       document.getElementById("full-photo").src = url;
       document.getElementById("photo-original").href = url;
@@ -668,11 +783,19 @@
     }
     olderButton.addEventListener("click", loadOlder);
     photoMoreButton.addEventListener("click", loadPhotos);
+    approvedMoreButton.addEventListener("click", loadApprovedPhotos);
+    document.getElementById("archive-selected").addEventListener("click", archiveSelected);
+    document.getElementById("clear-selection").addEventListener("click", () => {
+      state.selectedPhotoIds.clear();
+      updateSelectionBar();
+      renderPhotos();
+    });
     fileMoreButton.addEventListener("click", loadFiles);
     document.getElementById("group-search").addEventListener("input", renderGroups);
     document.getElementById("refresh-current").addEventListener("click", () => pollUpdates(true));
     document.getElementById("view-chat").addEventListener("click", () => switchView("chat"));
     document.getElementById("view-photos").addEventListener("click", () => switchView("photos"));
+    document.getElementById("view-approved").addEventListener("click", () => switchView("approved"));
     document.getElementById("view-files").addEventListener("click", () => switchView("files"));
     document.getElementById("close-photo").addEventListener("click", () => document.getElementById("photo-dialog").close());
     document.getElementById("previous-photo").addEventListener("click", () => stepPhoto(-1));

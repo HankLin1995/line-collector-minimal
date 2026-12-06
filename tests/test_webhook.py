@@ -267,6 +267,37 @@ class WebhookTests(unittest.TestCase):
         with Image.open(BytesIO(response.content)) as thumbnail:
             self.assertLessEqual(max(thumbnail.size), 400)
         self.assertEqual(self.client.get(f"/api/messages/{older[0]['id']}/thumbnail").content, response.content)
+        group_two = self.client.get("/api/conversations/group-2/photos").json()[0]
+        archive_url = "/api/conversations/group-1/photo-archive"
+        ids = [latest[0]["id"], older[0]["id"]]
+        self.assertEqual(
+            self.client.patch(archive_url, json={"message_ids": ids, "archived": True}).json(),
+            {"changed_count": 2},
+        )
+        approved = self.client.get("/api/conversations/group-1/approved-photos").json()
+        self.assertEqual([item["id"] for item in approved], ids)
+        self.assertTrue(all(item["is_archived"] for item in approved))
+        self.assertTrue(self.client.get("/api/conversations/group-1/photos").json()[0]["is_archived"])
+        self.assertEqual(
+            self.client.patch(archive_url, json={"message_ids": ids, "archived": True}).json(),
+            {"changed_count": 0},
+        )
+        self.assertEqual(
+            self.client.patch(archive_url, json={"message_ids": [ids[0]], "archived": False}).json(),
+            {"changed_count": 1},
+        )
+        self.assertEqual(
+            self.client.patch(archive_url, json={"message_ids": [ids[0], group_two["id"]], "archived": True}).status_code,
+            422,
+        )
+        self.assertEqual(
+            [item["id"] for item in self.client.get("/api/conversations/group-1/approved-photos").json()],
+            [ids[1]],
+        )
+        self.assertEqual(
+            self.client.patch(archive_url, json={"message_ids": [ids[0], ids[0]], "archived": True}).status_code,
+            422,
+        )
 
     def test_existing_database_gets_hash_column(self):
         legacy_path = self.settings.database_path.parent / "legacy.db"
@@ -291,6 +322,10 @@ class WebhookTests(unittest.TestCase):
                 }
         self.assertIn("content_sha256", columns)
         self.assertEqual(names, {("group", "old-group"), ("user", "old-user")})
+        with sqlite3.connect(legacy_path) as connection:
+            self.assertIsNotNone(connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='approved_photos'"
+            ).fetchone())
 
     def test_names_are_discovered_renamed_and_reset(self):
         self.assertEqual(self.send({"events": [self.event("message-1", "text", text="hello")]}).status_code, 200)

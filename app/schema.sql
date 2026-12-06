@@ -28,3 +28,8 @@ CREATE TABLE IF NOT EXISTS names (
     PRIMARY KEY (kind, line_id)
 );
 
+CREATE TABLE IF NOT EXISTS approved_photos (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    archived_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+

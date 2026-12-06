@@ -1,6 +1,7 @@
 """Read-only conversation queries; the frontend never opens SQLite."""
 
 import hashlib
+import logging
 from pathlib import Path
 from uuid import uuid4
 
@@ -9,6 +10,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from app.config import settings
 from app.database import get_connection
 from app.schemas import ConversationGroup, ConversationMessage
+
+logger = logging.getLogger(__name__)
 
 
 def _stored_media(file_path: str | None) -> Path | None:
@@ -64,6 +67,7 @@ def _message_rows(rows) -> list[ConversationMessage]:
             file_size=row["file_size"],
             line_timestamp=row["line_timestamp"],
             has_media=_stored_media(row["file_path"]) is not None,
+            is_archived=bool(row["is_archived"]) if "is_archived" in row.keys() else False,
         )
         for row in rows
     ]
@@ -90,8 +94,28 @@ def list_photos(group_id: str, limit: int, offset: int) -> list[ConversationMess
         rows = connection.execute(
             """SELECT m.id, m.user_id, m.message_type, m.text_content,
                       m.file_name, m.file_size, m.file_path, m.line_timestamp,
+                      a.message_id IS NOT NULL AS is_archived,
                       COALESCE(n.custom_name, n.line_name, m.user_id, '未知使用者') AS sender_name
                FROM messages AS m
+               LEFT JOIN names AS n ON n.kind = 'user' AND n.line_id = m.user_id
+               LEFT JOIN approved_photos AS a ON a.message_id = m.id
+               WHERE m.group_id = ? AND m.message_type = 'image'
+               ORDER BY m.line_timestamp DESC, m.id DESC
+               LIMIT ? OFFSET ?""",
+            (group_id, limit, offset),
+        ).fetchall()
+    return _message_rows(rows)
+
+
+def list_approved_photos(group_id: str, limit: int, offset: int) -> list[ConversationMessage]:
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT m.id, m.user_id, m.message_type, m.text_content,
+                      m.file_name, m.file_size, m.file_path, m.line_timestamp,
+                      1 AS is_archived,
+                      COALESCE(n.custom_name, n.line_name, m.user_id, '未知使用者') AS sender_name
+               FROM approved_photos AS a
+               JOIN messages AS m ON m.id = a.message_id
                LEFT JOIN names AS n ON n.kind = 'user' AND n.line_id = m.user_id
                WHERE m.group_id = ? AND m.message_type = 'image'
                ORDER BY m.line_timestamp DESC, m.id DESC
@@ -99,6 +123,33 @@ def list_photos(group_id: str, limit: int, offset: int) -> list[ConversationMess
             (group_id, limit, offset),
         ).fetchall()
     return _message_rows(rows)
+
+
+def update_photo_archive(group_id: str, message_ids: list[int], archived: bool) -> int:
+    placeholders = ",".join("?" for _ in message_ids)
+    with get_connection() as connection:
+        rows = connection.execute(
+            f"SELECT id, file_path FROM messages WHERE group_id = ? AND message_type = 'image' "
+            f"AND id IN ({placeholders})",
+            (group_id, *message_ids),
+        ).fetchall()
+        if len(rows) != len(message_ids):
+            raise ValueError("Some photos do not belong to this group or do not exist")
+        if archived and any(_stored_media(row["file_path"]) is None for row in rows):
+            raise ValueError("Some photo files are unavailable")
+        changed = 0
+        for message_id in message_ids:
+            if archived:
+                cursor = connection.execute(
+                    "INSERT OR IGNORE INTO approved_photos (message_id) VALUES (?)", (message_id,)
+                )
+            else:
+                cursor = connection.execute(
+                    "DELETE FROM approved_photos WHERE message_id = ?", (message_id,)
+                )
+            changed += cursor.rowcount
+    logger.info("%s %s construction photos in group %s", "Archived" if archived else "Removed", changed, group_id)
+    return changed
 
 
 def list_files(group_id: str, limit: int, offset: int) -> list[ConversationMessage]:
