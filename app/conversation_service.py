@@ -10,7 +10,10 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.config import settings
 from app.database import get_connection
-from app.schemas import ConversationGroup, ConversationMessage, PhotoAnnotationUpdate
+from app.schemas import (
+    AgentAnalysisUpdate, AgentPhoto, ConversationGroup, ConversationMessage,
+    PhotoAnnotationUpdate, ReportPhoto,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +74,7 @@ def _message_rows(rows) -> list[ConversationMessage]:
             is_archived=bool(row["is_archived"]) if "is_archived" in row.keys() else False,
             tags=json.loads(row["tags_json"]) if "tags_json" in row.keys() and row["tags_json"] else [],
             note=row["note"] if "note" in row.keys() and row["note"] else "",
+            tag_source=row["tag_source"] if "tag_source" in row.keys() else "none",
         )
         for row in rows
     ]
@@ -116,8 +120,11 @@ def list_approved_photos(group_id: str, limit: int, offset: int) -> list[Convers
             """SELECT m.id, m.user_id, m.message_type, m.text_content,
                       m.file_name, m.file_size, m.file_path, m.line_timestamp,
                       1 AS is_archived,
-                      COALESCE(p.tags_json, '[]') AS tags_json,
+                      CASE WHEN p.human_tags_override = 1 THEN p.tags_json
+                           ELSE COALESCE(p.ai_tags_json, '[]') END AS tags_json,
                       COALESCE(p.note, '') AS note,
+                      CASE WHEN p.human_tags_override = 1 THEN 'human'
+                           WHEN p.ai_status = 'success' THEN 'ai' ELSE 'none' END AS tag_source,
                       COALESCE(n.custom_name, n.line_name, m.user_id, '未知使用者') AS sender_name
                FROM approved_photos AS a
                JOIN messages AS m ON m.id = a.message_id
@@ -169,15 +176,107 @@ def update_photo_annotation(group_id: str, message_id: int, body: PhotoAnnotatio
         if approved is None:
             raise ValueError("Photo is not archived in this group")
         connection.execute(
-            """INSERT INTO photo_annotations (message_id, tags_json, note)
-               VALUES (?, ?, ?)
+            """INSERT INTO photo_annotations (message_id, tags_json, note, human_tags_override)
+               VALUES (?, ?, ?, 1)
                ON CONFLICT(message_id) DO UPDATE SET
                  tags_json = excluded.tags_json,
                  note = excluded.note,
+                 human_tags_override = 1,
                  updated_at = CURRENT_TIMESTAMP""",
             (message_id, json.dumps(body.tags, ensure_ascii=False), body.note),
         )
     logger.info("Updated annotation for construction photo %s in group %s", message_id, group_id)
+
+
+def list_agent_pending_photos(limit: int, after_id: int, include_failed: bool) -> list[AgentPhoto]:
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT m.id, m.group_id, m.line_timestamp, m.file_path,
+                      COALESCE(p.ai_status, 'pending') AS ai_status, p.ai_error
+               FROM approved_photos AS a
+               JOIN messages AS m ON m.id = a.message_id
+               LEFT JOIN photo_annotations AS p ON p.message_id = m.id
+               WHERE m.id > ? AND m.message_type = 'image'
+                 AND COALESCE(p.human_tags_override, 0) = 0
+                 AND (p.ai_status IS NULL OR p.ai_status = 'pending'
+                      OR (? AND p.ai_status = 'failed'))
+               ORDER BY m.id""",
+            (after_id, include_failed),
+        ).fetchall()
+    return [
+        AgentPhoto(id=row["id"], group_id=row["group_id"],
+                   line_timestamp=row["line_timestamp"], media_url=f"/api/messages/{row['id']}/media",
+                   ai_status=row["ai_status"], ai_error=row["ai_error"])
+        for row in rows if _stored_media(row["file_path"]) is not None
+    ][:limit]
+
+
+def update_agent_analysis(message_id: int, body: AgentAnalysisUpdate) -> None:
+    with get_connection() as connection:
+        row = connection.execute(
+            """SELECT 1 FROM approved_photos AS a JOIN messages AS m ON m.id = a.message_id
+               WHERE m.id = ? AND m.message_type = 'image'""",
+            (message_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError("Photo is not archived")
+        connection.execute(
+            """INSERT INTO photo_annotations
+               (message_id, ai_tags_json, ai_status, ai_model, ai_error, ai_updated_at)
+               VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(message_id) DO UPDATE SET
+                 ai_tags_json = excluded.ai_tags_json,
+                 ai_status = excluded.ai_status,
+                 ai_model = excluded.ai_model,
+                 ai_error = excluded.ai_error,
+                 ai_updated_at = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP""",
+            (message_id, json.dumps(body.tags, ensure_ascii=False), body.status,
+             body.model, body.error),
+        )
+    logger.info("Agent analysis %s for construction photo %s", body.status, message_id)
+
+
+def list_report_photos(
+    group_id: str | None, from_timestamp: int | None, to_timestamp: int | None,
+    tag: str | None, limit: int, offset: int,
+) -> list[ReportPhoto]:
+    tags_sql = "CASE WHEN p.human_tags_override = 1 THEN p.tags_json ELSE COALESCE(p.ai_tags_json, '[]') END"
+    conditions = ["m.message_type = 'image'"]
+    values: list[str | int] = []
+    if group_id:
+        conditions.append("m.group_id = ?")
+        values.append(group_id)
+    if from_timestamp is not None:
+        conditions.append("m.line_timestamp >= ?")
+        values.append(from_timestamp)
+    if to_timestamp is not None:
+        conditions.append("m.line_timestamp < ?")
+        values.append(to_timestamp)
+    if tag:
+        conditions.append(f"EXISTS (SELECT 1 FROM json_each({tags_sql}) WHERE value = ?)")
+        values.append(tag)
+    with get_connection() as connection:
+        rows = connection.execute(
+            f"""SELECT m.id, m.group_id, m.line_timestamp, m.file_path,
+                       COALESCE(n.custom_name, n.line_name, m.group_id) AS group_name,
+                       {tags_sql} AS tags_json, COALESCE(p.note, '') AS note,
+                       CASE WHEN p.human_tags_override = 1 THEN 'human'
+                            WHEN p.ai_status = 'success' THEN 'ai' ELSE 'none' END AS tag_source
+                FROM approved_photos AS a
+                JOIN messages AS m ON m.id = a.message_id
+                LEFT JOIN photo_annotations AS p ON p.message_id = m.id
+                LEFT JOIN names AS n ON n.kind = 'group' AND n.line_id = m.group_id
+                WHERE {' AND '.join(conditions)}
+                ORDER BY m.line_timestamp DESC, m.id DESC LIMIT ? OFFSET ?""",
+            (*values, limit, offset),
+        ).fetchall()
+    return [ReportPhoto(
+        id=row["id"], group_id=row["group_id"], group_name=row["group_name"],
+        line_timestamp=row["line_timestamp"], media_url=f"/api/messages/{row['id']}/media",
+        tags=json.loads(row["tags_json"]), note=row["note"], tag_source=row["tag_source"],
+        has_media=_stored_media(row["file_path"]) is not None,
+    ) for row in rows]
 
 
 def list_files(group_id: str, limit: int, offset: int) -> list[ConversationMessage]:

@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field, field_validator
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class HealthResponse(BaseModel):
@@ -47,6 +49,7 @@ class ConversationMessage(BaseModel):
     is_archived: bool = False
     tags: list[str] = Field(default_factory=list)
     note: str = ""
+    tag_source: Literal["human", "ai", "none"] = "none"
 
 
 class PhotoArchiveUpdate(BaseModel):
@@ -81,4 +84,48 @@ class PhotoAnnotationUpdate(BaseModel):
     @classmethod
     def clean_note(cls, note: str) -> str:
         return note.strip()
+
+
+class AgentPhoto(BaseModel):
+    id: int
+    group_id: str
+    line_timestamp: int
+    media_url: str
+    ai_status: Literal["pending", "failed"]
+    ai_error: str | None = None
+
+
+class AgentAnalysisUpdate(BaseModel):
+    status: Literal["success", "failed"]
+    tags: list[str] = Field(default_factory=list, max_length=10)
+    model: str = Field(min_length=1, max_length=80)
+    error: str | None = Field(default=None, max_length=300)
+
+    @field_validator("tags")
+    @classmethod
+    def clean_tags(cls, tags: list[str]) -> list[str]:
+        return PhotoAnnotationUpdate.clean_tags(tags)
+
+    @model_validator(mode="after")
+    def check_result(self) -> "AgentAnalysisUpdate":
+        self.model = self.model.strip()
+        if not self.model:
+            raise ValueError("model cannot be blank")
+        if self.status == "success" and self.error:
+            raise ValueError("Successful analysis cannot contain an error")
+        if self.status == "failed" and (self.tags or not self.error):
+            raise ValueError("Failed analysis needs an error and no tags")
+        return self
+
+
+class ReportPhoto(BaseModel):
+    id: int
+    group_id: str
+    group_name: str
+    line_timestamp: int
+    media_url: str
+    has_media: bool
+    tags: list[str]
+    note: str
+    tag_source: Literal["human", "ai", "none"]
 

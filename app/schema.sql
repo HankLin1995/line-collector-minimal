@@ -37,6 +37,12 @@ CREATE TABLE IF NOT EXISTS photo_annotations (
     message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
     tags_json TEXT NOT NULL DEFAULT '[]',
     note TEXT NOT NULL DEFAULT '',
+    human_tags_override INTEGER NOT NULL DEFAULT 0,
+    ai_tags_json TEXT NOT NULL DEFAULT '[]',
+    ai_status TEXT NOT NULL DEFAULT 'pending' CHECK (ai_status IN ('pending', 'success', 'failed')),
+    ai_model TEXT,
+    ai_error TEXT,
+    ai_updated_at TEXT,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

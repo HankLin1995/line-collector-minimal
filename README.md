@@ -105,6 +105,8 @@ https://test.civil-manager.com/webhook
 
 已歸檔照片可逐張設定標籤（最多 10 個，每個最多 30 字）與備註（最多 500 字）。標籤和備註保存在照片訊息上，移出可用區後再次歸檔仍會保留，供後續製作施工照片報表使用。
 
+HermesAgent 只分析已歸檔的照片。AI 標籤自動顯示；人員在頁面修改後，報表優先採用人工標籤，後續 AI 重跑不會覆蓋人工結果。分析失敗會保留錯誤供 Agent 重試，頁面不要求逐張審核。
+
 切換「檔案牆」可依日期查看該群組的檔名、大小與傳送者，點檔名即可下載。影片仍只在對話檢視中顯示。
 
 頁面開啟時每 30 秒自動檢查新訊息，更新群組清單及目前的對話、照片牆或檔案牆；切回分頁時也會檢查。可按「重新整理」立即檢查。這是定期更新，並非 LINE 訊息抵達瞬間的推送。
@@ -126,6 +128,9 @@ https://test.civil-manager.com/webhook
 | GET | `/api/conversations/{group_id}/approved-photos?limit=60&offset=0` | 分頁取得可用施工照片 |
 | PATCH | `/api/conversations/{group_id}/photo-archive` | 批次歸檔或移出照片 |
 | PATCH | `/api/conversations/{group_id}/approved-photos/{message_id}` | 更新已歸檔照片的標籤與備註 |
+| GET | `/api/agent/photos/pending?limit=50&after_id=0` | Agent 取得待分析照片；`include_failed=true` 可包含失敗項目 |
+| PUT | `/api/agent/photos/{message_id}/analysis` | Agent 回寫標籤或失敗原因 |
+| GET | `/api/report-photos?group_id=...&from_date=2026-12-01&to_date=2026-12-31&tag=鋼筋` | 依群組、臺北日期及標籤查詢可用施工照片 |
 | GET | `/api/conversations/{group_id}/files?limit=60&offset=0` | 分頁取得群組檔案 |
 | GET | `/api/messages/{message_id}/media` | 讀取單筆照片、影片或檔案 |
 | GET | `/api/messages/{message_id}/thumbnail` | 讀取照片縮圖 |
@@ -135,6 +140,14 @@ https://test.civil-manager.com/webhook
 照片歸檔的 `PATCH` 格式是 `{"message_ids":[1,2],"archived":true}`；移出時將 `archived` 設為 `false`。照片 ID 必須屬於網址中的群組。
 
 照片標籤與備註的 `PATCH` 格式是 `{"tags":["基礎工程","鋼筋"],"note":"一樓柱筋完成"}`。`GET /approved-photos` 也會回傳每張照片的 `tags` 與 `note`。
+
+Agent 端點需要在 `.env` 設定 `HERMES_AGENT_TOKEN`，並在每次請求提供 `X-Hermes-Token` 標頭；未設定時回傳 HTTP 503，錯誤金鑰回傳 401。這不影響現有網頁。Agent 可依序取得待分析照片、用 `media_url` 讀取原圖，再回寫：
+
+```json
+{"status":"success","tags":["鋼筋","一樓"],"model":"hermes-v1"}
+```
+
+若分析失敗，送出 `{"status":"failed","tags":[],"model":"hermes-v1","error":"失敗原因"}`。報表查詢回傳有效標籤、備註、照片 URL、媒體是否存在及標籤來源；最多每頁 100 筆。這些 API 提供資料，尚不包含實際的照片判讀或報表檔案生成。
 
 測試：
 

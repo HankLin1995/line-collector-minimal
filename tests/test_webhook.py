@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import ExitStack
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -16,7 +17,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app import (
-    api, config, conversation_service, database, line_service, main, name_service, names_api,
+    api, config, conversation_service, conversations_api, database, line_service, main,
+    name_service, names_api,
 )
 
 
@@ -31,10 +33,11 @@ class WebhookTests(unittest.TestCase):
             upload_dir=root / "uploads",
             line_channel_secret="test-secret",
             line_channel_access_token="test-token",
+            hermes_agent_token="test-agent-token",
         )
         stack = ExitStack()
         self.addCleanup(stack.close)
-        for module in (api, conversation_service, database, line_service, main, name_service, names_api):
+        for module in (api, conversation_service, conversations_api, database, line_service, main, name_service, names_api):
             stack.enter_context(patch.object(module, "settings", self.settings))
         self.auto_refresh = stack.enter_context(
             patch.object(api, "refresh_line_name", new_callable=AsyncMock)
@@ -322,29 +325,105 @@ class WebhookTests(unittest.TestCase):
             422,
         )
 
+    def test_agent_analysis_preserves_human_tags_and_report_filters(self):
+        self.settings.upload_dir.mkdir(parents=True)
+        (self.settings.upload_dir / "photo.jpg").write_bytes(b"stored-photo")
+        first_time = 1760000000000
+        with database.get_connection() as connection:
+            for index, group in enumerate(("group-1", "group-2")):
+                connection.execute(
+                    """INSERT INTO messages
+                       (line_message_id, group_id, message_type, file_path, mime_type, line_timestamp)
+                       VALUES (?, ?, 'image', 'photo.jpg', 'image/jpeg', ?)""",
+                    (f"agent-photo-{index}", group, first_time + index * 86400000),
+                )
+            ids = [row["id"] for row in connection.execute("SELECT id FROM messages ORDER BY id")]
+        self.client.patch("/api/conversations/group-1/photo-archive", json={"message_ids": [ids[0]], "archived": True})
+        self.client.patch("/api/conversations/group-2/photo-archive", json={"message_ids": [ids[1]], "archived": True})
+        pending_url = "/api/agent/photos/pending"
+        headers = {"x-hermes-token": "test-agent-token"}
+        self.assertEqual(self.client.get(pending_url).status_code, 401)
+        self.assertEqual(self.client.get(pending_url, headers={"x-hermes-token": "bad"}).status_code, 401)
+        pending = self.client.get(pending_url, headers=headers).json()
+        self.assertEqual([row["id"] for row in pending], ids)
+        self.assertEqual(pending[0]["media_url"], f"/api/messages/{ids[0]}/media")
+        analysis_url = f"/api/agent/photos/{ids[0]}/analysis"
+        result = {"status": "success", "tags": ["  鋼筋  "], "model": "hermes-v1"}
+        self.assertEqual(self.client.put(analysis_url, headers=headers, json=result).status_code, 200)
+        self.assertEqual(self.client.get(pending_url, headers=headers).json()[0]["id"], ids[1])
+        approved = self.client.get("/api/conversations/group-1/approved-photos").json()[0]
+        self.assertEqual((approved["tags"], approved["tag_source"]), (["鋼筋"], "ai"))
+        self.client.patch(f"/api/conversations/group-1/approved-photos/{ids[0]}",
+                          json={"tags": ["模板"], "note": "現場修正"})
+        self.client.put(analysis_url, headers=headers, json={"status": "success", "tags": ["混凝土"], "model": "hermes-v2"})
+        approved = self.client.get("/api/conversations/group-1/approved-photos").json()[0]
+        self.assertEqual((approved["tags"], approved["note"], approved["tag_source"]),
+                         (["模板"], "現場修正", "human"))
+        day = datetime.fromtimestamp(first_time / 1000, timezone(timedelta(hours=8))).date().isoformat()
+        report = self.client.get("/api/report-photos", params={"group_id": "group-1", "from_date": day,
+                                                          "to_date": day, "tag": "模板"}).json()
+        self.assertEqual([row["id"] for row in report], [ids[0]])
+        self.assertEqual(report[0]["tag_source"], "human")
+        self.assertEqual(self.client.get("/api/report-photos", params={"tag": "混凝土"}).json(), [])
+        self.assertEqual(self.client.get("/api/report-photos", params={"from_date": "2026-01-01"}).json(), [])
+        self.assertEqual(self.client.get("/api/report-photos", params={"from_date": "2026-01-02", "to_date": "2026-01-01"}).status_code, 422)
+        failed_url = f"/api/agent/photos/{ids[1]}/analysis"
+        self.assertEqual(self.client.put(failed_url, headers=headers,
+                                         json={"status": "failed", "tags": [], "model": "hermes-v1", "error": "timeout"}).status_code, 200)
+        self.assertEqual(self.client.get(pending_url, headers=headers).json(), [])
+        self.assertEqual([row["id"] for row in self.client.get(pending_url, headers=headers,
+                                                                 params={"include_failed": "true"}).json()], [ids[1]])
+        self.client.patch(f"/api/conversations/group-2/approved-photos/{ids[1]}",
+                          json={"tags": ["人工"], "note": ""})
+        self.assertEqual(self.client.get(pending_url, headers=headers,
+                                         params={"include_failed": "true"}).json(), [])
+        self.assertEqual(self.client.put(f"/api/agent/photos/999999/analysis", headers=headers, json=result).status_code, 404)
+        with patch.object(conversations_api, "settings", replace(self.settings, hermes_agent_token="")):
+            self.assertEqual(self.client.get(pending_url, headers=headers).status_code, 503)
+
     def test_existing_database_gets_hash_column(self):
         legacy_path = self.settings.database_path.parent / "legacy.db"
         schema = Path(database.__file__).with_name("schema.sql").read_text(encoding="utf-8")
         schema = schema.replace("    content_sha256 TEXT,\n", "")
+        for old_column in (
+            "    human_tags_override INTEGER NOT NULL DEFAULT 0,\n",
+            "    ai_tags_json TEXT NOT NULL DEFAULT '[]',\n",
+            "    ai_status TEXT NOT NULL DEFAULT 'pending' CHECK (ai_status IN ('pending', 'success', 'failed')),\n",
+            "    ai_model TEXT,\n",
+            "    ai_error TEXT,\n",
+            "    ai_updated_at TEXT,\n",
+        ):
+            schema = schema.replace(old_column, "")
         with sqlite3.connect(legacy_path) as connection:
             connection.executescript(schema)
-            connection.execute("DROP TABLE photo_annotations")
             connection.execute("DROP TABLE names")
             connection.execute(
                 "INSERT INTO messages (line_message_id, group_id, user_id, message_type, "
                 "text_content, line_timestamp) VALUES (?, ?, ?, ?, ?, ?)",
                 ("old-message", "old-group", "old-user", "text", "hello", 1),
             )
+            connection.execute(
+                "INSERT INTO messages (line_message_id, group_id, message_type, line_timestamp) "
+                "VALUES ('old-photo', 'old-group', 'image', 2)"
+            )
+            photo_id = connection.execute("SELECT id FROM messages WHERE line_message_id = 'old-photo'").fetchone()[0]
+            connection.execute("INSERT INTO photo_annotations (message_id, tags_json) VALUES (?, ?)",
+                               (photo_id, '["人工標籤"]'))
         legacy_settings = replace(self.settings, database_path=legacy_path)
         with patch.object(database, "settings", legacy_settings):
             database.initialize_database()
             with database.get_connection() as connection:
                 columns = [row["name"] for row in connection.execute("PRAGMA table_info(messages)")]
+                annotation = connection.execute(
+                    "SELECT tags_json, human_tags_override, ai_status FROM photo_annotations WHERE message_id = ?",
+                    (photo_id,),
+                ).fetchone()
                 names = {
                     (row["kind"], row["line_id"])
                     for row in connection.execute("SELECT kind, line_id FROM names")
                 }
         self.assertIn("content_sha256", columns)
+        self.assertEqual(tuple(annotation), ('["人工標籤"]', 1, "pending"))
         self.assertEqual(names, {("group", "old-group"), ("user", "old-user")})
         with sqlite3.connect(legacy_path) as connection:
             self.assertIsNotNone(connection.execute(

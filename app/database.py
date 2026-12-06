@@ -22,6 +22,23 @@ def initialize_database() -> None:
         }
         if "content_sha256" not in columns:
             connection.execute("ALTER TABLE messages ADD COLUMN content_sha256 TEXT")
+        annotation_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(photo_annotations)")
+        }
+        if "human_tags_override" not in annotation_columns:
+            connection.execute(
+                "ALTER TABLE photo_annotations ADD COLUMN human_tags_override INTEGER NOT NULL DEFAULT 0"
+            )
+            connection.execute("UPDATE photo_annotations SET human_tags_override = 1")
+        for name, sql_type in (
+            ("ai_tags_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("ai_status", "TEXT NOT NULL DEFAULT 'pending'"),
+            ("ai_model", "TEXT"),
+            ("ai_error", "TEXT"),
+            ("ai_updated_at", "TEXT"),
+        ):
+            if name not in annotation_columns:
+                connection.execute(f"ALTER TABLE photo_annotations ADD COLUMN {name} {sql_type}")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_messages_content_sha256 "
             "ON messages (content_sha256)"
