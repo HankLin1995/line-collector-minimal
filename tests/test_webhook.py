@@ -92,6 +92,7 @@ class WebhookTests(unittest.TestCase):
             "image-1": ("image/jpeg", b"sample-image"),
             "video-1": ("video/mp4", b"sample-video"),
             "file-1": ("application/pdf", b"sample-file"),
+            "file-2": ("application/pdf", b"another-file"),
         }
         video_requests = 0
 
@@ -112,6 +113,8 @@ class WebhookTests(unittest.TestCase):
                 **kwargs,
             )
 
+        newer_file = self.event("file-2", "file", fileName="notes.pdf")
+        newer_file["timestamp"] += 1
         with patch.object(line_service.httpx, "AsyncClient", side_effect=fake_client), patch.object(
             line_service.asyncio, "sleep", new_callable=AsyncMock
         ):
@@ -119,12 +122,20 @@ class WebhookTests(unittest.TestCase):
                 self.event("image-1", "image"),
                 self.event("video-1", "video"),
                 self.event("file-1", "file", fileName="report.pdf"),
+                newer_file,
             ]})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(video_requests, 2)
         with database.get_connection() as connection:
             rows = connection.execute("SELECT * FROM messages").fetchall()
-        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(rows), 4)
+        latest_file = self.client.get("/api/conversations/group-1/files?limit=1").json()
+        older_file = self.client.get("/api/conversations/group-1/files?limit=1&offset=1").json()
+        self.assertEqual(latest_file[0]["file_name"], "notes.pdf")
+        self.assertEqual(older_file[0]["file_name"], "report.pdf")
+        self.assertTrue(latest_file[0]["has_media"])
+        self.assertEqual(self.client.get("/api/conversations/group-2/files").json(), [])
+        self.assertEqual(self.client.get("/api/conversations/group-1/files?limit=101").status_code, 422)
         for row in rows:
             mime_type, content = media[row["line_message_id"]]
             self.assertEqual(row["mime_type"], mime_type)

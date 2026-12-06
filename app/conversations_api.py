@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 
 from app.conversation_service import (
-    list_conversations, list_messages, list_photos, media_file, photo_thumbnail, search_messages,
+    list_conversations, list_files, list_messages, list_photos, media_file, photo_thumbnail, search_messages,
 )
 from app.schemas import ConversationGroup, ConversationMessage
 
@@ -37,6 +37,17 @@ def photos(
 ) -> list[ConversationMessage]:
     response.headers["Cache-Control"] = "no-store"
     return list_photos(group_id, limit, offset)
+
+
+@router.get("/conversations/{group_id}/files", response_model=list[ConversationMessage])
+def files(
+    group_id: str,
+    response: Response,
+    limit: int = Query(default=60, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[ConversationMessage]:
+    response.headers["Cache-Control"] = "no-store"
+    return list_files(group_id, limit, offset)
 
 
 @router.get("/conversations/{group_id}/search", response_model=list[ConversationMessage])

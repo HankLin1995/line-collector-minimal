@@ -74,6 +74,15 @@
     .photo-label { position: absolute; inset: auto 0 0; padding: 20px 9px 7px; background: linear-gradient(transparent, #13251bcc); color: #fff; font-size: 12px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0; }
     .photo-tile:hover .photo-label, .photo-tile:focus-visible .photo-label { opacity: 1; }
     .photo-more { display: block; margin: 16px auto 0; }
+    .file-section { margin-bottom: 28px; }
+    .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 10px; }
+    .file-card { display: flex; align-items: flex-start; gap: 11px; min-width: 0; padding: 14px; border: 1px solid #dde8df; border-radius: 12px; background: #fff; box-shadow: 0 2px 8px #163b2108; }
+    .file-icon { display: grid; place-items: center; flex: 0 0 42px; height: 46px; border-radius: 8px; background: #e5f4eb; color: #137b43; font-size: 11px; font-weight: 800; }
+    .file-info { min-width: 0; flex: 1; }
+    .file-name { display: block; color: #24452f; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+    .file-name:hover { text-decoration: underline; }
+    .file-meta { margin-top: 6px; color: #728176; font-size: 12px; line-height: 1.5; }
+    .file-unavailable { display: block; color: #9b5a45; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
     dialog { width: min(92vw, 420px); border: 1px solid #d9e4dc; border-radius: 14px; padding: 22px; box-shadow: 0 18px 70px #17301c33; }
     dialog::backdrop { background: #1f332677; }
     dialog h2 { margin-bottom: 7px; }
@@ -103,6 +112,7 @@
       .messages-scroll { padding: 12px; }
       .conversation-head { padding: 12px; }
       .photo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+      .file-grid { grid-template-columns: 1fr; }
       .lightbox-body img { max-width: calc(100% - 68px); }
       .lightbox-nav { padding: 7px; }
     }
@@ -134,6 +144,7 @@
           <div id="view-tabs" class="view-tabs" role="tablist" aria-label="檢視方式" hidden>
             <button id="view-chat" class="view-tab active" role="tab" aria-selected="true" type="button">對話</button>
             <button id="view-photos" class="view-tab" role="tab" aria-selected="false" type="button">照片牆</button>
+            <button id="view-files" class="view-tab" role="tab" aria-selected="false" type="button">檔案牆</button>
           </div>
           <form id="search-form" class="search-row" hidden>
             <input id="message-search" type="search" placeholder="搜尋這個群組的文字訊息" aria-label="搜尋對話" maxlength="100">
@@ -175,7 +186,7 @@
     </div>
   </dialog>
   <script>
-    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, photoRows: [], photoOffset: 0, photoPageSize: 60, photoHasMore: false, photoIndex: 0, requestId: 0, mode: "chat", edit: null };
+    const state = { groups: [], selected: null, rows: [], offset: 0, pageSize: 30, photoRows: [], photoOffset: 0, photoPageSize: 60, photoHasMore: false, photoIndex: 0, fileRows: [], fileOffset: 0, filePageSize: 60, fileHasMore: false, requestId: 0, mode: "chat", edit: null };
     const groupsNode = document.getElementById("groups");
     const messagesNode = document.getElementById("messages");
     const scrollNode = document.getElementById("messages-scroll");
@@ -187,6 +198,10 @@
     photoMoreButton.className = "subtle photo-more";
     photoMoreButton.type = "button";
     photoMoreButton.textContent = "載入更多照片";
+    const fileMoreButton = document.createElement("button");
+    fileMoreButton.className = "subtle photo-more";
+    fileMoreButton.type = "button";
+    fileMoreButton.textContent = "載入更多檔案";
 
     function element(tag, className, value) {
       const node = document.createElement(tag);
@@ -244,14 +259,17 @@
       }
     }
     async function selectGroup(groupId) {
-      const keepPhotos = state.mode === "photos";
+      const view = ["photos", "files"].includes(state.mode) ? state.mode : "chat";
       state.selected = groupId;
       state.rows = [];
       state.offset = 0;
       state.photoRows = [];
       state.photoOffset = 0;
       state.photoHasMore = false;
-      state.mode = keepPhotos ? "photos" : "chat";
+      state.fileRows = [];
+      state.fileOffset = 0;
+      state.fileHasMore = false;
+      state.mode = view;
       state.requestId++;
       tell("");
       const group = state.groups.find(item => item.id === groupId);
@@ -259,29 +277,30 @@
       document.getElementById("conversation-meta").textContent = `共 ${group.message_count} 則訊息`;
       document.getElementById("rename-group").hidden = false;
       document.getElementById("view-tabs").hidden = false;
-      document.getElementById("search-form").hidden = keepPhotos;
+      document.getElementById("search-form").hidden = view !== "chat";
       document.getElementById("message-search").value = "";
       document.getElementById("clear-search").hidden = true;
       updateViewTabs();
       messagesNode.replaceChildren(element("div", "empty", "讀取中…"));
       renderGroups();
-      if (keepPhotos) await loadPhotos();
+      if (view === "photos") await loadPhotos();
+      else if (view === "files") await loadFiles();
       else await loadOlder();
     }
     function updateViewTabs() {
-      for (const view of ["chat", "photos"]) {
-        const active = view === "photos" ? state.mode === "photos" : state.mode !== "photos";
+      for (const view of ["chat", "photos", "files"]) {
+        const active = view === "chat" ? ["chat", "search"].includes(state.mode) : state.mode === view;
         const button = document.getElementById(`view-${view}`);
         button.classList.toggle("active", active);
         button.setAttribute("aria-selected", String(active));
       }
     }
     function switchView(view) {
-      if (!state.selected || (view === "photos" && state.mode === "photos")) return;
+      if (!state.selected || state.mode === view) return;
       state.requestId++;
       state.mode = view;
       tell("");
-      document.getElementById("search-form").hidden = view === "photos";
+      document.getElementById("search-form").hidden = view !== "chat";
       document.getElementById("message-search").value = "";
       document.getElementById("clear-search").hidden = true;
       updateViewTabs();
@@ -290,6 +309,13 @@
         else {
           messagesNode.replaceChildren(element("div", "empty", "載入照片中…"));
           loadPhotos();
+        }
+        scrollNode.scrollTop = 0;
+      } else if (view === "files") {
+        if (state.fileOffset) renderFiles();
+        else {
+          messagesNode.replaceChildren(element("div", "empty", "載入檔案中…"));
+          loadFiles();
         }
         scrollNode.scrollTop = 0;
       } else {
@@ -429,6 +455,64 @@
         if (current === state.requestId) photoMoreButton.disabled = false;
       }
     }
+    function renderFiles() {
+      messagesNode.replaceChildren();
+      if (!state.fileRows.length) {
+        messagesNode.append(element("div", "empty", "這個群組目前沒有檔案。"));
+        return;
+      }
+      let day = "";
+      let grid;
+      for (const row of state.fileRows) {
+        const nextDay = dateOf(row.line_timestamp);
+        if (nextDay !== day) {
+          const section = element("section", "file-section");
+          section.append(element("h3", "photo-date", nextDay));
+          grid = element("div", "file-grid");
+          section.append(grid);
+          messagesNode.append(section);
+          day = nextDay;
+        }
+        const card = element("article", "file-card");
+        const name = row.file_name || `檔案-${row.id}`;
+        const suffix = name.includes(".") ? name.split(".").pop() : "";
+        const label = /^[a-z0-9]{1,6}$/i.test(suffix) ? suffix.toUpperCase() : "FILE";
+        card.append(element("span", "file-icon", label));
+        const info = element("div", "file-info");
+        if (row.has_media) {
+          const link = element("a", "file-name", name);
+          link.href = `/api/messages/${row.id}/media`;
+          link.download = name;
+          link.setAttribute("aria-label", `下載 ${name}`);
+          info.append(link);
+        } else {
+          info.append(element("span", "file-unavailable", `${name}（檔案目前無法讀取）`));
+        }
+        const detail = [row.sender_name, timeOf(row.line_timestamp), sizeOf(row.file_size)].filter(Boolean).join(" · ");
+        info.append(element("div", "file-meta", detail));
+        card.append(info);
+        grid.append(card);
+      }
+      if (state.fileHasMore) messagesNode.append(fileMoreButton);
+    }
+    async function loadFiles() {
+      if (!state.selected || state.mode !== "files") return;
+      const current = state.requestId;
+      fileMoreButton.disabled = true;
+      try {
+        const rows = await api(`/api/conversations/${encodeURIComponent(state.selected)}/files?limit=${state.filePageSize}&offset=${state.fileOffset}`);
+        if (current !== state.requestId) return;
+        state.fileRows.push(...rows);
+        state.fileOffset += rows.length;
+        state.fileHasMore = rows.length === state.filePageSize;
+        renderFiles();
+        tell("");
+      } catch (error) {
+        if (current === state.requestId) tell(error.message);
+      } finally {
+        if (current === state.requestId) fileMoreButton.disabled = false;
+      }
+    }
     function neighborPhoto(direction) {
       let index = state.photoIndex + direction;
       while (index >= 0 && index < state.photoRows.length && !state.photoRows[index].has_media) index += direction;
@@ -515,9 +599,11 @@
     }
     olderButton.addEventListener("click", loadOlder);
     photoMoreButton.addEventListener("click", loadPhotos);
+    fileMoreButton.addEventListener("click", loadFiles);
     document.getElementById("group-search").addEventListener("input", renderGroups);
     document.getElementById("view-chat").addEventListener("click", () => switchView("chat"));
     document.getElementById("view-photos").addEventListener("click", () => switchView("photos"));
+    document.getElementById("view-files").addEventListener("click", () => switchView("files"));
     document.getElementById("close-photo").addEventListener("click", () => document.getElementById("photo-dialog").close());
     document.getElementById("previous-photo").addEventListener("click", () => stepPhoto(-1));
     document.getElementById("next-photo").addEventListener("click", () => stepPhoto(1));

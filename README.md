@@ -101,6 +101,8 @@ https://test.civil-manager.com/webhook
 
 切換「照片牆」可依日期瀏覽該群組的照片，點開放大並切換前後張。網格使用後端產生的縮圖；原圖只在開啟照片時載入。
 
+切換「檔案牆」可依日期查看該群組的檔名、大小與傳送者，點檔名即可下載。影片仍只在對話檢視中顯示。
+
 目前管理頁與管理 API 不需要金鑰。現有 Cloudflare Tunnel 若未另設存取限制，任何知道公開網址的人都能讀取群組訊息與媒體、修改顯示名稱。可在 `/docs` 查看並操作 API：
 
 | 方法 | 路徑 | 用途 |
@@ -115,6 +117,7 @@ https://test.civil-manager.com/webhook
 | GET | `/api/conversations/{group_id}/messages?limit=30&offset=0` | 分頁讀取群組訊息，最新在前 |
 | GET | `/api/conversations/{group_id}/search?q=關鍵字` | 搜尋群組內文字訊息，最多回傳最新 50 筆 |
 | GET | `/api/conversations/{group_id}/photos?limit=60&offset=0` | 分頁取得群組照片 |
+| GET | `/api/conversations/{group_id}/files?limit=60&offset=0` | 分頁取得群組檔案 |
 | GET | `/api/messages/{message_id}/media` | 讀取單筆照片、影片或檔案 |
 | GET | `/api/messages/{message_id}/thumbnail` | 讀取照片縮圖 |
 

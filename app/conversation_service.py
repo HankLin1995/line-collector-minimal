@@ -101,6 +101,22 @@ def list_photos(group_id: str, limit: int, offset: int) -> list[ConversationMess
     return _message_rows(rows)
 
 
+def list_files(group_id: str, limit: int, offset: int) -> list[ConversationMessage]:
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT m.id, m.user_id, m.message_type, m.text_content,
+                      m.file_name, m.file_size, m.file_path, m.line_timestamp,
+                      COALESCE(n.custom_name, n.line_name, m.user_id, '未知使用者') AS sender_name
+               FROM messages AS m
+               LEFT JOIN names AS n ON n.kind = 'user' AND n.line_id = m.user_id
+               WHERE m.group_id = ? AND m.message_type = 'file'
+               ORDER BY m.line_timestamp DESC, m.id DESC
+               LIMIT ? OFFSET ?""",
+            (group_id, limit, offset),
+        ).fetchall()
+    return _message_rows(rows)
+
+
 def search_messages(group_id: str, query: str, limit: int = 50) -> list[ConversationMessage]:
     escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     with get_connection() as connection:
